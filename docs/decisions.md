@@ -160,6 +160,10 @@ between the two.
   relying on a future tool default, and `failOnEmpty: true` turns an empty scan (everything filtered by roots,
   formats or ignores) into a failure, so a broad ignore cannot silence the gate unnoticed. A comma-separated
   CLI ignore that happens to match every scanned file trips exactly this failure — that is the guard working.
+- **Whole-tree `threshold: 0` over baseline gating:** jscpd's README recommends gating only on new clones
+  (`--baseline-from-ref origin/main --fail-on-new-clones`) with `threshold` omitted so pre-existing duplication does
+  not block CI. That alternative was rejected because a baseline lets existing clones stay indefinitely, whereas
+  every consumer here is expected to reach 0 clones and stay there.
 - **`jscpd-audit.json`, the audit:** the same floor plus `ignoreIdentifiers: "consistent"` (a one-to-one
   renaming correspondence), `ignoreLiterals: false` (token-level literals stay, so literal-only drift still
   reports), `similarity: 0.8` with `minNodes: 20` (function-level AST near-misses). It has no threshold and
