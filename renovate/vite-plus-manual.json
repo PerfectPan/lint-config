@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Disable bot PRs for the Vite+ release unit; upgrade together manually with `vp migrate`.",
+  "packageRules": [
+    {
+      "description": "vite-plus pins its core alias and vitest as one release unit. Upgrade them together manually with `vp migrate` instead of bot PRs.",
+      "matchPackageNames": [
+        "vite-plus",
+        "vite",
+        "vitest",
+        "@vitest/**",
+        "@voidzero-dev/vite-plus-core"
+      ],
+      "enabled": false
+    }
+  ]
+}

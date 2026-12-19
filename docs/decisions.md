@@ -272,3 +272,21 @@ in `ui`:
   setting for the files it matches, so `defineLint` adds the Radix pattern to the repository's own top-level
   `no-restricted-imports` options.
 - **`react/no-multi-comp` off in `ui`:** a shadcn/ui file holds a component and its parts.
+
+## Renovate presets
+
+`renovate/` holds shareable Renovate presets referenced over GitHub (`github>PerfectPan/lint-config//renovate/<name>`)
+so dependency-update policies live in one place rather than being duplicated across every repository's `renovate.json`:
+
+- **`vulnerabilityAlerts.minimumReleaseAge: "2 days"`:** workspaces enforce a 1-day `minimumReleaseAge` in
+  `pnpm-workspace.yaml` / `pnpm-config.json`. Renovate's default vulnerability rule bypasses release-age checks, which
+  causes `pnpm install` to fail lockfile generation with `ERR_PNPM_NO_MATURE_MATCHING_VERSION` on brand-new releases.
+  Waiting 2 days keeps security PRs above the 1-day pnpm floor while still bypassing the weekly schedule.
+- **`vite-plus-manual` opt-in preset:** repositories that pin `vite` (`@voidzero-dev/vite-plus-core`), `vitest`, or
+  other Vite+ companions in catalogs/overrides cannot merge standalone `vite-plus` bot PRs without manual alignment;
+  disabling bot PRs for the release unit lets maintainers upgrade them together with `vp migrate`.
+- **`lock-file-maintenance` opt-in preset:** sets `minimumReleaseAgeBehaviour: "timestamp-optional"` so
+  `renovate/stability-days` does not stay pending on packages without release timestamps, and remaps the resulting
+  notice to `info` so it stays off the Dependency Dashboard.
+- **`matchDatasources: ["node-version"]` disabled:** Node runtime pins move deliberately across `.node-version`,
+  `engines`, `devEngines.runtime`, and workflows together rather than via isolated workflow PRs.
