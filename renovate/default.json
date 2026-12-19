@@ -1,0 +1,67 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate base preset for PerfectPan npm and GitHub Actions repositories.",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["npm", "github-actions"],
+  "automerge": false,
+  "ignorePaths": ["**/node_modules/**"],
+  "timezone": "Asia/Shanghai",
+  "schedule": ["* 0-6 * * 1"],
+  "minimumReleaseAge": "7 days",
+  "rangeStrategy": "bump",
+  "prConcurrentLimit": 5,
+  "osvVulnerabilityAlerts": true,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "GitHub Actions minor and patch"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["major"],
+      "groupName": null
+    },
+    {
+      "description": "Node runtime versions move deliberately across .node-version and workflows, not via bot PRs.",
+      "matchDatasources": ["node-version"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm minor and patch"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "npm major"
+    },
+    {
+      "matchDepTypes": ["packageManager"],
+      "groupName": "pnpm"
+    },
+    {
+      "matchDepTypes": ["engines", "devEngines.runtime", "peerDependencies"],
+      "enabled": false
+    },
+    {
+      "description": "Runtime type majors follow the deliberately pinned Node.js LTS major.",
+      "matchPackageNames": ["@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "lint-config is a Git dependency whose upgrades land alongside code fixes.",
+      "matchPackageNames": ["@perfectpan/lint-config"],
+      "enabled": false
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "rangeStrategy": "bump",
+    "minimumReleaseAge": "2 days"
+  }
+}

@@ -233,6 +233,33 @@ For every pair the check requires:
 The check cannot tell whether the translation says the same thing; reviewers check that.
 [docs/decisions.md](docs/decisions.md#documentation-translations) records what the line-based scan leaves out.
 
+### Renovate presets
+
+Renovate reads these presets directly from GitHub via `extends`, so repositories do not need to bump the installed
+`@perfectpan/lint-config` tag to pick up policy updates:
+
+- `github>PerfectPan/lint-config//renovate/default` — shared npm + GitHub Actions managers, Monday `00:00–06:59
+  Asia/Shanghai` schedule, 7-day `minimumReleaseAge`, 2-day `vulnerabilityAlerts.minimumReleaseAge` (above pnpm's
+  1-day install policy), grouped minor/patch and major npm PRs, grouped pnpm and GitHub Actions minor/patch PRs, and
+  disabled bot bumps for Node versions, `engines`, `devEngines.runtime`, `peerDependencies`, major `@types/node`, and
+  `@perfectpan/lint-config`.
+- `github>PerfectPan/lint-config//renovate/vite-plus-manual` — disables bot PRs for `vite-plus`, `vite`, `vitest`,
+  `@vitest/**`, and `@voidzero-dev/vite-plus-core` so the toolchain upgrades together with `vp migrate`.
+- `github>PerfectPan/lint-config//renovate/lock-file-maintenance` — enables monthly lockfile refresh on the 1st of each
+  month (`00:00–06:59 Asia/Shanghai`) with `minimumReleaseAgeBehaviour: "timestamp-optional"` and `logLevelRemap`.
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>PerfectPan/lint-config//renovate/default",
+    "github>PerfectPan/lint-config//renovate/vite-plus-manual"
+  ]
+}
+```
+
+The preset rules and their reasons are in [docs/decisions.md](docs/decisions.md#renovate-presets).
+
 ## Opt-in checks
 
 `defineLint` takes two checks for front ends. Each is off unless its option is given (`false` also turns it off).

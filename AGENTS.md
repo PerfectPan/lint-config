@@ -1,7 +1,10 @@
 # Agent Guidelines
 
 This repository holds shared lint, format and tsconfig settings consumed by other repositories through a git tag.
-A change here changes every consumer's CI once they bump the tag.
+A change to the package files changes every consumer's CI once they bump the tag.
+The Renovate presets under `renovate/*.json` are an exception: downstream repositories extend them directly from
+`main` via GitHub (`github>PerfectPan/lint-config//renovate/<name>`), so merges to `main` take effect on the next
+Renovate run without a tag bump.
 
 ## Rules
 
