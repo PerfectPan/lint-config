@@ -40,6 +40,21 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   first: keep one `// oxlint-disable-next-line no-use-before-define` with the reason on it, or restructure (for
   example by passing one function to the other). Type-only references stay allowed through the default
   `ignoreTypeReferences`.
+- **Built-in JS plugin (`oxlint-plugin.js`):** loaded via `jsPlugins` in `oxlint.json` with zero external
+  dependencies. `vite-plus.js` resolves relative plugin paths against this package so consumers spreading `lint` or
+  calling `defineLint` locate the plugin even from a workspace root without `@perfectpan/lint-config` installed locally.
+  It provides `lint-config/no-conditional-undefined-spread` and `lint-config/no-orphan-colocated-test`.
+- **`lint-config/no-conditional-undefined-spread`:** forbids object spreads of conditional empty-object expressions
+  (`...(x === undefined ? {} : { k: x })`, `...(x !== undefined ? { k: x } : {})`) and `&&` guards comparing with
+  `undefined` (`...(x !== undefined && { k: x })`). Repositories have `exactOptionalPropertyTypes` off by default, so
+  internal objects should assign `T | undefined` directly instead of wrapping every optional field in a spread; at
+  external or serialized boundaries that must omit `undefined` keys, call a shared `omitUndefined` helper instead.
+- **`max-depth: 4`:** limits control-flow nesting (`if`, `for`, `while`, `switch`) to four levels in production files.
+  Deeper nesting is refactored with early returns or extracted helpers. Disabled in test overrides.
+- **`max-lines-per-function: 200` (with `skipBlankLines: true`, `skipComments: true`):** prevents multi-hundred-line
+  factory closures and monolithic switch translators while leaving room for cohesive TypeScript functions, `Effect.gen`
+  workflows and JSX components. Nested helper functions count toward the enclosing function, encouraging stateless
+  helpers to live at module scope. Disabled in test overrides.
 - **`promise/valid-params` is off:** it counts the arguments of any method named `then`, `catch` or `finally` without
   type information, so it reports APIs that only share the name, such as zod/mini's `z.catch(schema, fallback)`.
   TypeScript already rejects a wrong argument count on a real Promise method (TS2554), and oxlint's rule page notes
@@ -48,9 +63,10 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
 
 ## File rules
 
-Three rules constrain files rather than code: kebab-case names, at most 1000 lines, and one component per component
-file. They keep files easy to find and short. [Exempting paths](overrides.md#exempting-paths) shows how a repository
-opts directories out, for example framework route files.
+Four rules constrain files rather than code: kebab-case names, at most 400 code lines, sibling source files for
+colocated unit tests, and one component per component file. They keep files easy to find and short.
+[Exempting paths](overrides.md#exempting-paths) shows how a repository opts directories out, for example framework
+route files.
 
 - **`unicorn/filename-case` with `kebabCase`:** one naming scheme for every source file, and no case-only renames,
   which Git misses on case-insensitive file systems. The rule checks only the part of the base name before the first
@@ -75,11 +91,18 @@ opts directories out, for example framework route files.
   `room._index.tsx`, and the route parameters above. Names that fail: `FooBar.tsx`, `useFoo.ts`, `foo_bar.ts`,
   `_myLayout.tsx`, `[id]Helper.tsx`.
 
-- **`max-lines: 1000`:** a file past 1000 lines usually holds more than one responsibility. Every line counts,
-  including blank lines and comments; a final newline does not start a new line, so for files that end with one the
-  count matches `wc -l`. Test files are exempt through an override matching `**/*.{test,spec}.*`, `**/__tests__/**`,
-  `**/test/**` and `**/tests/**`, because scenario and table-driven suites grow long without getting harder to
-  follow.
+- **`max-lines: 400` (with `skipBlankLines: true`, `skipComments: true`):** a file past 400 non-blank, non-comment
+  lines usually holds more than one responsibility. Blank lines and comments are excluded so documentation comments
+  and vertical breathing room do not push a file over the limit. Test files are exempt through an override matching
+  `**/*.{test,spec}.*`, `**/__tests__/**`, `**/test/**` and `**/tests/**`, because scenario and table-driven suites
+  grow long without getting harder to follow. Pure static data modules (such as i18n dictionaries) can split by domain
+  or exempt their path locally.
+
+- **`lint-config/no-orphan-colocated-test` under `src/`:** unit tests placed under
+  `src/**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}` (outside `test/` and `tests/` fixture trees) must have a
+  matching sibling source file with the same stem (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` or `.cjs`).
+  When a source file is merged or removed during refactoring, leftover test files otherwise accumulate as orphans under
+  `src/`. Cross-module and integration tests belong in the package's `test/` directory rather than `src/`.
 
 - **`react/no-multi-comp` in `.jsx` and `.tsx` files:** a component file holds one component. The rule counts
   capitalized functions and arrow functions that return JSX, `memo` and `forwardRef` wrappers and class components;

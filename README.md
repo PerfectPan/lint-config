@@ -8,7 +8,7 @@ The package is not published to npm. Install it as a git dependency pinned to a 
 ```json
 {
   "devDependencies": {
-    "@perfectpan/lint-config": "github:PerfectPan/lint-config#v0.9.1"
+    "@perfectpan/lint-config": "github:PerfectPan/lint-config#v0.10.0"
   }
 }
 ```
@@ -63,18 +63,18 @@ export default defineConfig({
 ```
 
 `defineLint` merges the repository's config into the shared one: `categories`, `options` and `rules` merge key by
-key, `plugins` are added, and `overrides` apply in a fixed order: shared, then the [opt-in checks](#opt-in-checks),
-then the repository's own, because a later override wins.
+key, `plugins` and `jsPlugins` are added, and `overrides` apply in a fixed order: shared, then the
+[opt-in checks](#opt-in-checks), then the repository's own, because a later override wins.
 
-Without `defineLint`, spread every nested value (`...lint.rules`, `...lint.overrides` first); a plain `rules: {}` or
-`overrides: []` replaces the shared ones. The same holds for `fmt.ignorePatterns`: the shared list skips the
+Without `defineLint`, spread every nested value (`...lint.jsPlugins`, `...lint.rules`, `...lint.overrides` first); a
+plain `jsPlugins: []`, `rules: {}` or `overrides: []` replaces the shared ones. The same holds for `fmt.ignorePatterns`: the shared list skips the
 `CHANGELOG.*` files that release tools generate, so a repository adding its own patterns spreads
 `...fmt.ignorePatterns` first.
 
 ### Standalone oxlint and oxfmt
 
 ```sh
-pnpm add -D oxlint oxlint-tsgolint oxfmt typescript "github:PerfectPan/lint-config#v0.9.1"
+pnpm add -D oxlint oxlint-tsgolint oxfmt typescript "github:PerfectPan/lint-config#v0.10.0"
 ```
 
 `oxlint-tsgolint` is required because the base config enables `typeAware` and `typeCheck`.

@@ -6,8 +6,8 @@ values:
 
 - oxlint JSON and `oxlint.config.ts`: `extends` is applied first, then the local file's `rules`, `overrides` and
   other keys. Shared overrides apply before local overrides.
-- `defineLint`: `categories`, `options` and `rules` merge key by key, `plugins` are added, and local overrides apply
-  after the shared ones and the opt-in checks. Other keys replace the shared value.
+- `defineLint`: `categories`, `options` and `rules` merge key by key, `plugins` and `jsPlugins` are added, and local
+  overrides apply after the shared ones and the opt-in checks. Other keys replace the shared value.
 - `oxfmt.config.ts` and a hand-spread vite-plus config: normal object spread; later keys win.
 - tsconfig: local `compilerOptions` override the extended ones key by key.
 

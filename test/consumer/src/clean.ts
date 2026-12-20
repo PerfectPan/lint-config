@@ -37,6 +37,18 @@ export function makeNamed(label: string): Named {
   return { label };
 }
 
+export function buildRecord(
+  label: string | undefined,
+  flag: boolean,
+  extra?: Record<string, number>
+): Record<string, string | number | undefined> {
+  return {
+    label,
+    ...(flag ? { mode: "a" } : { mode: "b" }),
+    ...extra
+  };
+}
+
 interface Named {
   label: string;
 }

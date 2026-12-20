@@ -1,6 +1,6 @@
 {
   "name": "@perfectpan/lint-config",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": false,
   "description": "Shared oxlint, oxfmt and tsconfig rules for PerfectPan's JS/TS repositories",
   "license": "MIT",
@@ -37,6 +37,7 @@
   },
   "files": [
     "oxlint.json",
+    "oxlint-plugin.js",
     "oxfmt.json",
     "jscpd.json",
     "jscpd-audit.json",

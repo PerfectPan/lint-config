@@ -7,6 +7,7 @@ import type { OxlintConfig } from "vite-plus/lint";
 
 export declare const lint: {
   plugins: Array<"import" | "node" | "oxc" | "promise" | "typescript" | "unicorn" | "vitest">;
+  jsPlugins: string[];
   categories: { correctness: "error" };
   options: {
     denyWarnings: boolean;
@@ -16,7 +17,10 @@ export declare const lint: {
   };
   rules: {
     curly: ["error", "all"];
-    "max-lines": ["error", { max: number }];
+    "lint-config/no-conditional-undefined-spread": "error";
+    "max-depth": ["error", { max: number }];
+    "max-lines": ["error", { max: number; skipBlankLines: boolean; skipComments: boolean }];
+    "max-lines-per-function": ["error", { max: number; skipBlankLines: boolean; skipComments: boolean }];
     "no-unsafe-optional-chaining": "error";
     "no-unnecessary-condition": ["error", { allowConstantLoopConditions: "always" }];
     "no-unused-vars": "error";
@@ -56,8 +60,8 @@ export interface ShadcnOptions {
 
 /**
  * The shared lint config merged with the repository's: `categories`, `options` and `rules` merge key by key,
- * `plugins` are added, and `overrides` apply after the shared ones and the opt-in checks. `tailwind` and `shadcn`
- * are off unless given.
+ * `plugins` and `jsPlugins` are added, and `overrides` apply after the shared ones and the opt-in checks.
+ * `tailwind` and `shadcn` are off unless given.
  */
 export declare function defineLint(
   config?: OxlintConfig & { tailwind?: false | TailwindOptions; shadcn?: false | ShadcnOptions }

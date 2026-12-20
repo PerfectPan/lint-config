@@ -107,6 +107,7 @@ expect_pass "fixture: pins match package.json's peerDependencies floors" check_f
 # oxlint floor: the shared config loads in the floor oxlint and its rules report.
 expect_pass "oxlint: clean source" "$bin/oxlint" -c oxlintrc.json src
 expect_fail "oxlint: unused variable" "no-unused-vars" "$bin/oxlint" -c oxlintrc.json invalid/unused-var.ts
+expect_fail "oxlint: built-in jsPlugin rule" "lint-config(no-conditional-undefined-spread)" "$bin/oxlint" -c oxlintrc.json invalid/conditional-spread.ts
 
 # oxlint-tsgolint floor: the shared typeAware and typeCheck options run on it, both the type-aware
 # rules and the TypeScript diagnostics forwarded into the lint pass.
@@ -124,6 +125,7 @@ expect_fail "tsc: noUncheckedIndexedAccess" "TS2532" "$bin/tsc" -p tsc/invalid.j
 # (vite-plus 0.2.x bundles an older one; see docs/decisions.md).
 expect_pass "vite-plus lint: clean source" "$bin/vp" lint src
 expect_fail "vite-plus lint: unused variable" "no-unused-vars" "$bin/vp" lint invalid/unused-var.ts
+expect_fail "vite-plus lint: built-in jsPlugin rule" "lint-config(no-conditional-undefined-spread)" "$bin/vp" lint invalid/conditional-spread.ts
 
 # eslint-plugin-better-tailwindcss floor: the tailwind opt-in check loads through defineLint's jsPlugins
 # and the rules compile the fixture stylesheet.

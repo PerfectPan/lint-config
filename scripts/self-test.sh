@@ -50,8 +50,17 @@ check_lint() {
   expect_fail "$label: file name not kebab-case" "unicorn(filename-case)" "$@" invalid/FooBar.tsx
   expect_pass "$label: framework route parameter file names" "$@" src/routes
   expect_fail "$label: route parameter followed by more name" "unicorn(filename-case)" "$@" "invalid/[id]Helper.ts"
-  expect_fail "$label: source file over 1000 lines" "eslint(max-lines)" "$@" tmp/long-source.ts
-  expect_pass "$label: test file over 1000 lines" "$@" tmp/long-source.test.ts
+  expect_fail "$label: source file over 400 lines" "eslint(max-lines)" "$@" tmp/long-source.ts
+  expect_pass "$label: test file over 400 lines" "$@" tmp/long-source.test.ts
+  expect_pass "$label: source file under 400 non-blank non-comment lines" "$@" tmp/commented-source.ts
+  expect_fail "$label: function over 200 lines" "eslint(max-lines-per-function)" "$@" tmp/long-function.ts
+  expect_pass "$label: test function over 200 lines" "$@" tmp/long-function.test.ts
+  expect_fail "$label: nesting deeper than 4" "eslint(max-depth)" "$@" invalid/deep-nesting.ts
+  expect_pass "$label: test nesting deeper than 4" "$@" tmp/deep-nesting.test.ts
+  expect_fail "$label: conditional empty-object spread (ternary)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-ternary.ts
+  expect_fail "$label: conditional object spread (&&)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-logical.ts
+  expect_fail "$label: orphan colocated test under src/" "lint-config(no-orphan-colocated-test)" "$@" tmp/src/orphan.test.ts
+  expect_pass "$label: fixture test under test/.../src/ is excluded" "$@" tmp/test/fixtures/src/fixture.test.ts
   expect_fail "$label: two components in one .tsx" "react(no-multi-comp)" "$@" invalid/two-components.tsx
 }
 
@@ -84,25 +93,51 @@ check_define_lint_switches() {
     import assert from "node:assert/strict";
     import { defineLint, lint } from "@perfectpan/lint-config/vite-plus";
 
-    for (const config of [defineLint(), defineLint({ tailwind: false, shadcn: false })]) {
-      assert.deepEqual(config.jsPlugins, []);
+    for (const config of [defineLint(), defineLint({ tailwind: false, shadcn: false, jsPlugins: null })]) {
+      assert.deepEqual(config.jsPlugins, lint.jsPlugins);
+      assert.equal(config.jsPlugins.length, 1);
       assert.deepEqual(config.overrides, lint.overrides);
       assert.deepEqual(config.rules, lint.rules);
     }
     const stylesheets = [{ entryPoint: "/theme.css", files: ["src/**"] }];
-    const on = defineLint({ tailwind: { stylesheets } }).overrides.at(-1).rules;
+    const withTailwind = defineLint({ tailwind: { stylesheets } });
+    assert.equal(withTailwind.jsPlugins[0], lint.jsPlugins[0]);
+    assert.equal(withTailwind.jsPlugins.length, 2);
+    const on = withTailwind.overrides.at(-1).rules;
     const off = defineLint({ tailwind: { stylesheets, literalValues: false } }).overrides.at(-1).rules;
     assert.ok("better-tailwindcss/no-restricted-classes" in on);
     assert.deepEqual(Object.keys(off), Object.keys(on).filter((name) => name !== "better-tailwindcss/no-restricted-classes"));
   '
 }
 
-# Two identical 1001-line files, one named as a test. Generated so that the fixture stays short.
-mkdir -p tmp
-for i in $(seq 1 1001); do
+# Generated fixtures under tmp/ so the committed tree stays short.
+mkdir -p tmp/src tmp/test/fixtures/src
+for i in $(seq 1 401); do
   printf 'export const value%d = %d;\n' "$i" "$i"
 done >tmp/long-source.ts
 cp tmp/long-source.ts tmp/long-source.test.ts
+
+{
+  for i in $(seq 1 100); do
+    printf '// comment %d\n\n' "$i"
+  done
+  for i in $(seq 1 350); do
+    printf 'export const value%d = %d;\n' "$i" "$i"
+  done
+} >tmp/commented-source.ts
+
+{
+  printf 'export function longFunction(): number {\n  let total = 0;\n'
+  for i in $(seq 1 200); do
+    printf '  total += %d;\n' "$i"
+  done
+  printf '  return total;\n}\n'
+} >tmp/long-function.ts
+cp tmp/long-function.ts tmp/long-function.test.ts
+
+cp invalid/deep-nesting.ts tmp/deep-nesting.test.ts
+printf 'export const orphanTest = true;\n' >tmp/src/orphan.test.ts
+printf 'export const fixtureTest = true;\n' >tmp/test/fixtures/src/fixture.test.ts
 
 check_lint "oxlint .oxlintrc.json extends" "$bin/oxlint" -c oxlintrc.json
 check_lint "oxlint oxlint.config.ts extends" "$bin/oxlint" -c oxlint-package.config.ts
