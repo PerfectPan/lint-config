@@ -16,6 +16,7 @@ export declare const lint: {
     typeCheck: boolean;
   };
   rules: {
+    complexity: ["error", { max: number; variant: "modified" }];
     curly: ["error", "all"];
     "lint-config/no-conditional-undefined-spread": "error";
     "max-depth": ["error", { max: number }];

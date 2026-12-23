@@ -12,6 +12,7 @@
     "typeCheck": true
   },
   "rules": {
+    "complexity": ["error", { "max": 20, "variant": "modified" }],
     "curly": ["error", "all"],
     "lint-config/no-conditional-undefined-spread": "error",
     "max-depth": ["error", { "max": 4 }],
@@ -127,6 +128,7 @@
     {
       "files": ["**/*.{test,spec}.*", "**/__tests__/**", "**/test/**", "**/tests/**"],
       "rules": {
+        "complexity": "off",
         "max-depth": "off",
         "max-lines": "off",
         "max-lines-per-function": "off"

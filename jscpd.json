@@ -2,6 +2,8 @@
   "minLines": 6,
   "minTokens": 40,
   "mode": "mild",
+  "similarity": 0.8,
+  "minNodes": 20,
   "threshold": 0,
   "failOnEmpty": true,
   "reporters": ["console"]
