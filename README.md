@@ -21,8 +21,8 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 | ----------------------------------------------- | ---------------------------------------------------------------------------- |
 | `@perfectpan/lint-config/oxlint.json`           | oxlint base config: plugins, categories, options, rules and overrides        |
 | `@perfectpan/lint-config/oxfmt.json`            | oxfmt options and the ignore for generated `CHANGELOG.*` files               |
-| `@perfectpan/lint-config/jscpd.json`            | jscpd gate profile: exact duplicates fail with the zero threshold            |
-| `@perfectpan/lint-config/jscpd-audit.json`      | jscpd audit profile: renamed and AST-similar candidates, no default threshold |
+| `@perfectpan/lint-config/jscpd.json`            | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0) |
+| `@perfectpan/lint-config/jscpd-audit.json`      | jscpd audit profile: adds token-level renamed clones, no default threshold   |
 | `@perfectpan/lint-config/tsconfig/base.json`    | strict compiler options without module, output, `types` or `include` choices |
 | `@perfectpan/lint-config/tsconfig/node.json`    | `base.json` + `module`/`moduleResolution` `NodeNext`                         |
 | `@perfectpan/lint-config/tsconfig/bundler.json` | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`          |
@@ -33,6 +33,11 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 The package has no runtime dependencies. `oxlint`, `oxlint-tsgolint`, `oxfmt`, `typescript`, `vite-plus`,
 `eslint-plugin-better-tailwindcss`, `jscpd` and `knip` are optional peer dependencies; install the ones your setup uses.
 The oxlint config needs oxlint 1.79 or later (see [File rules](docs/decisions.md#file-rules)).
+
+The oxlint config fails a function with a complexity of more than 20, counting a `switch` as one decision so that a flat
+dispatch over a sum type passes ([Lint](docs/decisions.md#lint) says why). A repository with existing functions over the
+limit raises `max` locally and lowers it step by step; see
+[Raising a limit for existing code](docs/overrides.md#raising-a-limit-for-existing-code).
 
 ## Usage
 
@@ -148,12 +153,12 @@ file; a CLI option with a non-empty list **replaces** the profile's value, so ke
 place instead of splitting the list between the profile and the command.
 
 ```sh
-# The exact gate: an exact clone fails the run with the zero threshold.
+# The gate: exact clones and AST-similar functions fail the run with the zero threshold.
+# AST similarity leaves test files out natively; pass --ignore for test files or generated code as needed.
 jscpd --config node_modules/@perfectpan/lint-config/jscpd.json packages --format 'typescript,javascript' --ignore '**/*.test.ts'
 
-# The audit profile reports renamed-identifier and AST-similar candidates without a default threshold. AST
-# similarity leaves test files out in this jscpd version, and a reported candidate still needs a
-# behaviour review before anyone calls it removable code.
+# The audit profile adds token-level renamed-identifier detection without a default threshold.
+# A reported candidate still needs a behaviour review before anyone calls it removable code.
 jscpd --config node_modules/@perfectpan/lint-config/jscpd-audit.json packages scripts --output reports/jscpd
 ```
 

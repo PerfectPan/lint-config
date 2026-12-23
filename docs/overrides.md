@@ -80,3 +80,21 @@ A React repository that wants react rules enables them with the same override sh
   "rules": { "react/jsx-key": "error", "react/only-export-components": "error" }
 }
 ```
+
+## Raising a limit for existing code
+
+`complexity` fails a function with cyclomatic complexity over 20, counting a whole `switch` as one (see
+[Lint](decisions.md#lint)). Refactor a function over the limit first. When a repository has more of them than one
+change can refactor, raise `max` in its own `rules` and lower it as functions are refactored, until the shared 20 is
+reached again:
+
+```json
+{ "rules": { "complexity": ["error", { "max": 35, "variant": "modified" }] } }
+```
+
+- Rule options replace the shared ones, so repeat `variant: "modified"`. Without it oxlint counts every `case` of a
+  `switch` as a decision, and functions that pass the shared config fail.
+- Set `max` to the highest complexity oxlint reports (inclusive), so no function grows past it, and lower it in the
+  change that refactors the last function above the next value.
+- One function that is accepted as it is takes `// oxlint-disable-next-line complexity` with the reason on it. The
+  shared config fails on that directive once the function no longer needs it.

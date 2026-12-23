@@ -114,6 +114,14 @@ expect_fail "oxlint: built-in jsPlugin rule" "lint-config(no-conditional-undefin
 expect_fail "oxlint: type-aware rule (no-unnecessary-condition)" "no-unnecessary-condition" "$bin/oxlint" -c oxlintrc.json invalid/unnecessary-condition.ts
 expect_fail "oxlint: type check (noUncheckedIndexedAccess)" "TS2532" "$bin/oxlint" -c oxlintrc.json invalid/unchecked-index.ts
 
+# oxlint floor: the complexity rule loads there with its options, counts a flat switch as one decision, and is off in
+# test files through the shared override.
+expect_pass "oxlint: flat switch over a sum type" "$bin/oxlint" -c oxlintrc.json src/flat-switch.ts
+expect_fail "oxlint: function with more than 20 branches (complexity)" "eslint(complexity)" "$bin/oxlint" -c oxlintrc.json invalid/complexity.ts
+mkdir -p tmp
+cp invalid/complexity.ts tmp/complexity.test.ts
+expect_pass "oxlint: test function with more than 20 branches" "$bin/oxlint" -c oxlintrc.json tmp/complexity.test.ts
+
 # oxfmt floor: the shared format options load and check.
 expect_pass "oxfmt: shared json" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check src
 
@@ -126,6 +134,7 @@ expect_fail "tsc: noUncheckedIndexedAccess" "TS2532" "$bin/tsc" -p tsc/invalid.j
 expect_pass "vite-plus lint: clean source" "$bin/vp" lint src
 expect_fail "vite-plus lint: unused variable" "no-unused-vars" "$bin/vp" lint invalid/unused-var.ts
 expect_fail "vite-plus lint: built-in jsPlugin rule" "lint-config(no-conditional-undefined-spread)" "$bin/vp" lint invalid/conditional-spread.ts
+expect_fail "vite-plus lint: function with more than 20 branches (complexity)" "eslint(complexity)" "$bin/vp" lint invalid/complexity.ts
 
 # eslint-plugin-better-tailwindcss floor: the tailwind opt-in check loads through defineLint's jsPlugins
 # and the rules compile the fixture stylesheet.
@@ -137,9 +146,10 @@ expect_pass "vite-plus fmt: clean source" "$bin/vp" fmt --check src
 expect_fail "oxfmt: changelog fixture is unformatted" "Format issues found" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check changelog
 expect_pass "vite-plus fmt: skips CHANGELOG.md at any depth" "$bin/vp" fmt --check changelog
 
-# jscpd floor: the shared gate profile runs through the floor binary, blocks an exact clone with the
-# zero threshold, and honours consumer-owned ignores and roots.
+# jscpd floor: the shared gate profile runs through the floor binary, blocks exact clones and
+# AST-similar functions with the zero threshold, and honours consumer-owned ignores and roots.
 expect_fail "jscpd: gate blocks an exact clone" "over threshold" "$bin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json duplicates
+expect_fail "jscpd: gate blocks AST-similar functions" "over threshold" "$bin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json ast-similar
 expect_pass "jscpd: consumer ignore clears the scan" "$bin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json duplicates --ignore '**/clone-*.ts'
 
 # knip floor: the shared policy loads through the spread import and an unreachable file reports.

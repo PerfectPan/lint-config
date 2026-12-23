@@ -19,7 +19,7 @@ const exactPair = exact.find((clone) => namesOf(clone).sort().join(",") === "exa
 assert.ok(exactPair !== undefined, `the exact pair must report, saw ${exact.map(describe).join("; ")}`);
 assert.equal(exactPair.kind, "exact", `the identical pair must be kind exact, saw ${describe(exactPair)}`);
 
-// The isolated renamed pair reports as kind renamed: the exact gate misses it, the audit finds it.
+// The isolated renamed pair reports as kind renamed under token-level identifier normalization.
 const renamed = report("audit-renamed").duplicates ?? [];
 const renamedPair = renamed.find((clone) => namesOf(clone).sort().join(",") === "renamed-a.ts,renamed-b.ts");
 assert.ok(renamedPair !== undefined, `the renamed pair must report, saw ${renamed.map(describe).join("; ")}`);

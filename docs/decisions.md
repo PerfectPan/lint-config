@@ -55,6 +55,25 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   factory closures and monolithic switch translators while leaving room for cohesive TypeScript functions, `Effect.gen`
   workflows and JSX components. Nested helper functions count toward the enclosing function, encouraging stateless
   helpers to live at module scope. Disabled in test overrides.
+- **`complexity: ["error", { "max": 20, "variant": "modified" }]`:** cyclomatic complexity bounds the branching inside
+  one function, which `max-depth`, `max-lines` and `max-lines-per-function` do not: a state machine can be sliced across
+  files of under 400 lines and still branch a hundred ways. `variant: "modified"` counts a whole `switch` as one decision instead of one per `case`.
+  A TypeScript sum type is dispatched by a flat `switch` over its discriminant in which every case returns or
+  delegates; that function has as many `case`s as the type has members and still reads as a table, so the classic count
+  fails it while it passes a tangle of half as many `if`s. Every `if`, loop, `catch`, ternary, `&&`, `||` and `??` still
+  counts, and those are where a function gets hard to read: guards inside loops inside guards.
+
+  20 leaves room for a function with a `switch`, a few guards and a loop or two. The rule is off in test files through
+  the same override as those three rules: a test lists its cases one after another and narrows a result before
+  each assertion, and those branches are what makes a scenario explicit. The floor, oxlint 1.79.0, supports `variant`;
+  `test/floors` proves the rule there with the same fixtures as the current release.
+
+  A function with complexity over 20 is refactored first: one that branches more than that usually holds a second
+  function, such as a validation, a mapping or an early return, that belongs at module scope where it can be read and
+  tested on its own. A repository whose existing code has more functions over 20 than one change can refactor raises
+  `max` in its own `rules` to its highest reported complexity and lowers it as functions are refactored, until it is
+  back at 20 ([Raising a limit](overrides.md#raising-a-limit-for-existing-code)). The shared rule stays on: turning it
+  off for one repository would remove the ceiling from every other one.
 - **`promise/valid-params` is off:** it counts the arguments of any method named `then`, `catch` or `finally` without
   type information, so it reports APIs that only share the name, such as zod/mini's `z.catch(schema, fallback)`.
   TypeScript already rejects a wrong argument count on a real Promise method (TS2554), and oxlint's rule page notes
@@ -177,24 +196,30 @@ Two jscpd profiles ship as path-free JSON; scan roots, formats, ignore patterns,
 the consuming repository, and jscpd's CLI options replace profile arrays, so an ignore list is never split
 between the two.
 
-- **`jscpd.json`, the gate:** `minLines: 6`, `minTokens: 40`, `threshold: 0`. Clones below six lines or forty
-  tokens are mostly getters and one-line factories, and the reports stay actionable above that floor; the zero
-  threshold makes any reported clone fail the run. `mode: "mild"` pins today's token comparison instead of
-  relying on a future tool default, and `failOnEmpty: true` turns an empty scan (everything filtered by roots,
-  formats or ignores) into a failure, so a broad ignore cannot silence the gate unnoticed. A comma-separated
-  CLI ignore that happens to match every scanned file trips exactly this failure — that is the guard working.
-- **Whole-tree `threshold: 0` over baseline gating:** jscpd's README recommends gating only on new clones
-  (`--baseline-from-ref origin/main --fail-on-new-clones`) with `threshold` omitted so pre-existing duplication does
-  not block CI. That alternative was rejected because a baseline lets existing clones stay indefinitely, whereas
-  every consumer here is expected to reach 0 clones and stay there.
-- **`jscpd-audit.json`, the audit:** the same floor plus `ignoreIdentifiers: "consistent"` (a one-to-one
-  renaming correspondence), `ignoreLiterals: false` (token-level literals stay, so literal-only drift still
-  reports), `similarity: 0.8` with `minNodes: 20` (function-level AST near-misses). It has no threshold and
-  writes JSON: the report's `kind` and `method` fields are the only trustworthy classifier — the console
-  headings of a normalized run call every finding "exact". A reported candidate is a review candidate, not
-  removable code: same-file overlapping windows and literal normalization need a behaviour comparison, and the
-  AST pass leaves test files out in this jscpd version, so token coverage is not AST coverage. The semantic
-  embedding modes stay off: they download a model or call an API this package does not require.
+- **`jscpd.json`, the gate:** `minLines: 6`, `minTokens: 40`, `similarity: 0.8`, `minNodes: 20`, `threshold: 0`.
+  Exact clones below six lines or forty tokens are mostly getters and one-line factories, and adding function-level AST
+  similarity (`similarity: 0.8`, `minNodes: 20`) catches renamed-identifier and near-miss duplicated functions without
+  introducing false positives on `import` lists, parallel object literals, schemas or test files (jscpd's AST pass
+  compares functions and methods only, keeping called names and operators while normalizing local names, fields and
+  literals, and leaves test files out natively). The zero threshold makes any reported clone fail the run.
+  `mode: "mild"` pins today's token comparison instead of relying on a future tool default, and `failOnEmpty: true`
+  turns an empty scan (everything filtered by roots, formats or ignores) into a failure, so a broad ignore cannot
+  silence the gate unnoticed. A comma-separated CLI ignore that happens to match every scanned file trips exactly this
+  failure — that is the guard working.
+- **Whole-tree `threshold: 0` over baseline or diff-scoped gating:** jscpd's README recommends gating only on new
+  clones (`--baseline-from-ref origin/main --fail-on-new-clones`) with `threshold` omitted so pre-existing duplication
+  does not block CI. That alternative (and custom diff-scoped wrappers) was rejected because a baseline lets existing
+  clones stay indefinitely, whereas every consumer here is expected to reach 0 clones on upgrade and stay there.
+- **`jscpd-audit.json`, the audit:** adds `ignoreIdentifiers: "consistent"` (token-level one-to-one renaming
+  correspondence) and `ignoreLiterals: false` on top of the same floors and AST similarity, with no default threshold
+  and JSON output. Token-level `ignoreIdentifiers` stays out of the whole-tree gate because it matches parallel
+  non-function declarations (such as multi-field object literals, parameter lists and `import` headers) against
+  themselves or unrelated structures; it remains available as a manual audit profile. The report's `kind` and `method`
+  fields are the only trustworthy classifier — the console headings of a normalized run call every finding "exact". A
+  reported candidate is a review candidate, not removable code: same-file overlapping windows and literal normalization
+  need a behaviour comparison, and the AST pass leaves test files out in this jscpd version, so token coverage is not
+  AST coverage. The semantic embedding modes stay off: they download a model or call an API this package does not
+  require.
 
 ## Unused code
 

@@ -55,6 +55,9 @@ check_lint() {
   expect_pass "$label: source file under 400 non-blank non-comment lines" "$@" tmp/commented-source.ts
   expect_fail "$label: function over 200 lines" "eslint(max-lines-per-function)" "$@" tmp/long-function.ts
   expect_pass "$label: test function over 200 lines" "$@" tmp/long-function.test.ts
+  expect_pass "$label: flat switch over a sum type" "$@" src/flat-switch.ts
+  expect_fail "$label: function with more than 20 branches" "eslint(complexity)" "$@" invalid/complexity.ts
+  expect_pass "$label: test function with more than 20 branches" "$@" tmp/complexity.test.ts
   expect_fail "$label: nesting deeper than 4" "eslint(max-depth)" "$@" invalid/deep-nesting.ts
   expect_pass "$label: test nesting deeper than 4" "$@" tmp/deep-nesting.test.ts
   expect_fail "$label: conditional empty-object spread (ternary)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-ternary.ts
@@ -136,6 +139,7 @@ cp tmp/long-source.ts tmp/long-source.test.ts
 cp tmp/long-function.ts tmp/long-function.test.ts
 
 cp invalid/deep-nesting.ts tmp/deep-nesting.test.ts
+cp invalid/complexity.ts tmp/complexity.test.ts
 printf 'export const orphanTest = true;\n' >tmp/src/orphan.test.ts
 printf 'export const fixtureTest = true;\n' >tmp/test/fixtures/src/fixture.test.ts
 
@@ -179,9 +183,9 @@ done
 expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations)" "$bin/tsc" -p tsc/config-files.json
 expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../doc-translations/doc-translations.test.mjs
 
-# The quality fixture: the two jscpd profiles and the shared Knip policy, each proven against real
-# scans with consumer-owned roots and ignores. Reports live under the gitignored tmp/ tree and are
-# removed even when a case fails.
+# The quality fixture: the two jscpd profiles and the shared Knip policy, each proven against real scans
+# with consumer-owned roots and ignores. Reports live under the gitignored tmp/ tree and are removed even
+# when a case fails.
 cd ../quality
 qbin=./node_modules/.bin
 QUALITY_TMP=tmp/quality-checks
@@ -190,9 +194,13 @@ trap cleanup EXIT
 rm -rf "$QUALITY_TMP"
 mkdir -p "$QUALITY_TMP"
 
+expect_pass "jscpd gate: clean and behaviourally different functions pass" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json src
 expect_fail "jscpd gate: exact clone over the zero threshold" "over threshold" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json src exact renamed vendored
 expect_pass "jscpd gate: consumer ignore clears the scan" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json src exact --ignore '**/exact-*.ts'
-expect_pass "jscpd gate: renamed identifiers stay below the exact gate" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json renamed
+expect_fail "jscpd gate: AST-similar functions fail the zero threshold" "over threshold" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json ast-similar
+expect_fail "jscpd gate: renamed-identifier functions fail through AST similarity" "over threshold" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json renamed
+cp ast-similar/callbacks.ts "$QUALITY_TMP/callbacks.test.ts"
+expect_pass "jscpd gate: AST similarity leaves test files out" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json "$QUALITY_TMP/callbacks.test.ts"
 expect_fail "jscpd gate: an empty directory fails the scan" "jscpd analyzed no files" sh -c 'empty="$(mktemp -d)" && ./node_modules/.bin/jscpd --config node_modules/@perfectpan/lint-config/jscpd.json "$empty"; status=$?; rm -rf "$empty"; exit $status'
 expect_fail "jscpd gate: the shared file carries no ignores of its own" "over threshold" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd.json vendored
 expect_pass "jscpd audit: a normalized scan is not a gate" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd-audit.json exact --output "$QUALITY_TMP/audit-exact"
@@ -206,7 +214,7 @@ expect_pass "jscpd audit: pair, kind and behaviour assertions" node audit-kinds.
 expect_pass "knip: ordinary vs production vs strict assertions" node knip-modes.mjs
 expect_pass "knip: reachable sources pass" sh -c 'cd knip-clean && ../node_modules/.bin/knip'
 expect_fail "knip: a configuration hint fails under the shared policy" "Configuration hints" sh -c 'cd knip-hints && ../node_modules/.bin/knip'
-expect_pass "knip: published declaration composes with KnipConfig" ../consumer/node_modules/.bin/tsc -p tsc/tsconfig.json
+expect_pass "published declarations compose: KnipConfig" ../consumer/node_modules/.bin/tsc -p tsc/tsconfig.json
 
 if ((failures > 0)); then
   printf '\n%d check(s) failed\n' "$failures"
