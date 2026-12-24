@@ -2,12 +2,12 @@ import lintConfig from "../oxlint.json" with { type: "json" };
 import config from "./rules.json" with { type: "json" };
 
 // Test files may render plain elements, as in the shared react override.
-const testFiles = lintConfig.overrides.find((override) => override.plugins?.includes("react")).excludeFiles;
+const testFiles = [...lintConfig.overrides.find((override) => override.plugins?.includes("react")).excludeFiles];
 
 // An override's no-restricted-imports replaces the top-level setting for the files it matches, so the Radix pattern is
 // added to the repository's own restrictions instead of replacing them.
 function restrictedImports(local) {
-  const [severity, options] = Array.isArray(local) && local[0] !== "off" ? local : ["error", {}];
+  const [severity, options = {}] = Array.isArray(local) && local[0] !== "off" ? local : ["error", {}];
   return [severity, { ...options, patterns: [...(options.patterns ?? []), config.restrictedImports] }];
 }
 

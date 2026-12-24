@@ -281,6 +281,49 @@ PerfectPan/rivus-agent (`docs/en` and `docs/zh-CN` trees), so the layout is the 
   whose page schema rejects unknown keys declares `source-blob`; fumadocs' default page schema, a zod `z.object`,
   strips it.
 
+## Vite+ config policy
+
+`vite-config-policy/` checks that a repository's Vite+ configuration still carries the shared `fmt` and `lint`
+baselines instead of drifting through local overrides or stray standalone tool configs. It has no runtime
+dependencies and runs on Node's built-ins alongside `./vite-plus.js`, `./tailwind/index.js` and `./shadcn/index.js`.
+
+- **Resolved configs via `resolveConfigFromFile`, with ESM fallback:** parsing TypeScript configs by hand breaks on
+  spreads, helper calls and conditional expressions. When the consumer's `vite-plus` exposes `resolveConfigFromFile`
+  (`>= 1.10.0`), the checker calls it directly; otherwise (including the `0.2.4` peer floor, `1.0.0`, and rootless
+  workspaces), it falls back to native ESM `import()` of the config file and unwraps/invokes its default export.
+  Loading failures report a problem instead of skipping the file, so a broken config fails closed.
+- **Module-load baseline snapshots:** `fmt`, `lint` and `tailwindPlugins` are cloned with `structuredClone` before any
+  consumer config executes, so mutating an imported shared object in place cannot weaken the comparison baseline.
+- **No standalone or unlisted lint/format configs:** standalone `.oxlintrc*`, `oxlint.config.*`, `.oxfmtrc*`,
+  `oxfmt.config.*`, `.eslintrc*`, `eslint.config.*`, `.eslintignore`, `.prettierrc*`, `prettier.config.*` and
+  `.prettierignore` files fail at any depth. Alternate `vite.config.{js,mjs,cjs,mts,cts}` files fail unless listed
+  explicitly in `configs`, and unlisted `vite.config.ts` files (such as package build/test configs) are loaded to
+  verify they define neither `lint` nor `fmt`.
+- **Strict `fmt` baseline:** every key from `oxfmt.json` except `ignorePatterns` must match strictly, and no extra
+  style keys (such as `singleQuote`, `semi` or `tabWidth`) are accepted. `ignorePatterns` must retain every shared
+  pattern (including `CHANGELOG.*`) and reject catch-all patterns (such as `*`, `**`, `**/*`, `*.*`, `**/*.*`,
+  whole source directories like `src/**` or `**/src/**`, and root-level or unprefixed extension globs covering JS/TS
+  extensions or wildcards such as `*.ts` or `**/*.[jt]sx`, while allowing non-code ignores like `*.md`, `**/*.md` or
+  `**/*.html`).
+- **Expected `lint` baseline, additive `"error"` rules and narrow `allowOverrides`:** `lint.extends` is rejected
+  (compose through `defineLint` instead). `categories`, `options`, `plugins`, leading `jsPlugins` and leading
+  `overrides` (shared, plus opt-in `tailwind` and `shadcn`, validating and passing the repo's top-level `"error"`
+  `no-restricted-imports` into `shadcnOverrides`) must match the baseline. Rule names normalize oxlint plugin aliases
+  (`@typescript-eslint/eslint-plugin/` to `typescript/`, leading `eslint-plugin-` and `eslint/` stripped, `import-x/`
+  to `import/`, `jsx-a11y-x/` and `jsx_a11y/` to `jsx-a11y/`, `react-hooks/` and `react_hooks/` to `react/`,
+  `@typescript-eslint/`, `typescript-eslint/` and `typescript_eslint/` to `typescript/`, and `typescript/<name>` to
+  `<name>` for baseline, locked structural, and `no-restricted-imports` rules). Top-level `lint.rules` rejects any alias
+  of a baseline rule even at `"error"` severity so aliases cannot shadow or override it. Enabled (`"error"`) rules
+  injected by `expected.overrides` (such as `react/no-multi-comp`, `react/forbid-elements`, `no-restricted-imports` when
+  `shadcn` is enabled, and `better-tailwindcss/*` when `tailwind` is enabled) are protected in extra overrides unless
+  the config matches one of the expected override configs or a matching `allowOverrides` entry. Extra top-level rules
+  and other extra override rules outside `expected.rules` and the locked structural rule set must use severity `"error"`
+  / `2`. Any other extra override rule needs a matching `allowOverrides` entry with a non-empty `reason`, non-catch-all
+  `files` (also rejecting unprefixed or root-level single-segment extension globs such as `*.tsx`, `*.*`,
+  `**/*.{jsx,tsx}` or `**/*.[jt]sx` and `**/src/**`, while allowing `*.test.ts`, `**/*.test.{ts,mts,cts,tsx}` and
+  narrow paths), matching `excludeFiles` and no locked structural rules; unused rules are tracked per rule and reported
+  as stale so dead waivers do not linger.
+
 ## Opt-in checks
 
 ### Tailwind CSS
