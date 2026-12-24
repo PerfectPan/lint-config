@@ -155,6 +155,35 @@ expect_pass "jscpd: consumer ignore clears the scan" "$bin/jscpd" --config node_
 # knip floor: the shared policy loads through the spread import and an unreachable file reports.
 expect_fail "knip: unreachable file reports at the floor" "Unused files" "$bin/knip" -c knip-smoke/knip.js
 
+# vite-config-policy floor: checkViteConfigPolicy loads test/floors/vite.config.ts via the ESM fallback
+# against vite-plus@0.2.4 (which predates resolveConfigFromFile).
+check_vite_config_policy_floor() {
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { fileURLToPath } from "node:url";
+    import { checkViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
+
+    const result = await checkViteConfigPolicy({
+      root: process.cwd(),
+      configs: {
+        "vite.config.ts": {
+          fmt: true,
+          lint: {
+            tailwind: {
+              stylesheets: [
+                { entryPoint: fileURLToPath(new URL("tailwind/theme.css", import.meta.url)), files: ["tailwind/**/*.tsx"] }
+              ]
+            }
+          }
+        }
+      }
+    });
+    assert.deepEqual(result.configs, ["vite.config.ts"]);
+    assert.deepEqual(result.problems, []);
+  '
+}
+expect_pass "vite-config-policy: validates test/floors/vite.config.ts at the vite-plus floor" check_vite_config_policy_floor
+
 if ((failures > 0)); then
   printf '\n%d check(s) failed\n' "$failures"
   exit 1

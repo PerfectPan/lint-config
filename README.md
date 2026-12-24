@@ -29,6 +29,7 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 | `@perfectpan/lint-config/knip`                  | ESM module exporting the shared Knip policy (hints fail the run)             |
 | `@perfectpan/lint-config/doc-translations`      | ESM module checking that translated Markdown documents match their sources   |
 | `@perfectpan/lint-config/vite-plus`             | ESM module exporting `lint` and `fmt` (the two JSON files) and `defineLint`  |
+| `@perfectpan/lint-config/vite-config-policy`    | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline |
 
 The package has no runtime dependencies. `oxlint`, `oxlint-tsgolint`, `oxfmt`, `typescript`, `vite-plus`,
 `eslint-plugin-better-tailwindcss`, `jscpd` and `knip` are optional peer dependencies; install the ones your setup uses.
@@ -237,6 +238,43 @@ For every pair the check requires:
 
 The check cannot tell whether the translation says the same thing; reviewers check that.
 [docs/decisions.md](docs/decisions.md#documentation-translations) records what the line-based scan leaves out.
+
+### Vite+ config policy
+
+`@perfectpan/lint-config/vite-config-policy` checks a repository for Vite+ configuration drift with zero runtime
+dependencies: it rejects standalone lint/format configs and unlisted alternate `vite.config.*` files, verifies that
+unlisted `vite.config.ts` files do not define `lint` or `fmt`, and validates each configured file against the shared
+`fmt` and `lint` baselines (including opt-in `tailwind` and `shadcn` checks, additive `"error"` rules, and narrow,
+justified `allowOverrides` waivers).
+
+```js
+// scripts/check-vite-config-policy.mjs
+import process from "node:process";
+import { runViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
+
+process.exitCode = await runViteConfigPolicy({
+  configs: {
+    "vite.config.ts": {
+      fmt: true,
+      lint: {
+        allowOverrides: [
+          {
+            files: ["**/src/components/ui/**/*.tsx"],
+            rules: ["react/no-multi-comp"],
+            reason: "Secondary shadcn UI component folder."
+          }
+        ]
+      }
+    },
+    "apps/cli/vite.config.ts": { fmt: false, lint: false }
+  }
+});
+```
+
+With no options, `checkViteConfigPolicy` and `runViteConfigPolicy` check `vite.config.ts` with `{ fmt: true, lint: true }`.
+Inside a Git repository, discovery uses `git ls-files --cached --others --exclude-standard -z` (skipping deleted
+files); outside Git, it walks `root` skipping `node_modules`, `.git`, `dist`, `coverage` and any `ignoreDirs`.
+[docs/decisions.md](docs/decisions.md#vite-config-policy) records the loading strategy and baseline rules.
 
 ### Renovate presets
 

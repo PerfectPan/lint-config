@@ -33,6 +33,10 @@
       "types": "./vite-plus.d.ts",
       "default": "./vite-plus.js"
     },
+    "./vite-config-policy": {
+      "types": "./vite-config-policy/index.d.ts",
+      "default": "./vite-config-policy/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,6 +53,7 @@
     "doc-translations.d.ts",
     "vite-plus.js",
     "vite-plus.d.ts",
+    "vite-config-policy",
     "tailwind",
     "shadcn"
   ],
