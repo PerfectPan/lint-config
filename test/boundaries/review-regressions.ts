@@ -118,8 +118,22 @@ export function testReviewRegressions(): void {
           areas: {
             sub: { path: "src/domain/sub", imports: [], external: false, workspace: "none", nodeBuiltins: false },
             slash: { path: "src/domain/", imports: [], external: false, workspace: "none", nodeBuiltins: false },
-            wild: {
-              path: "src/domain/order/adapters",
+            wildExact: {
+              path: "src/ext/order/adapters",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            },
+            wildChild: {
+              path: "src/ext/order/adapters/sub",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            },
+            wildParent: {
+              path: "src/ext/order",
               imports: [],
               external: false,
               workspace: "none",
@@ -133,7 +147,7 @@ export function testReviewRegressions(): void {
         ...rootAreaManifest.layers,
         domain: { ...rootAreaManifest.layers.domain!, imports: ["domain", "typo-layer"] },
         adapters: {
-          path: "domain/*/adapters",
+          path: "ext/*/adapters",
           imports: ["domain"],
           external: false,
           workspace: "none",
@@ -153,7 +167,7 @@ export function testReviewRegressions(): void {
     };
     const conflictProblems = checkManifest(conflictManifest).problems;
     for (const needle of [
-      "cannot share the package with areas (sub, slash, wild, absent)",
+      "cannot share the package with areas (sub, slash, wildExact, wildChild, wildParent, absent)",
       'layer "domain": imports unknown layer "typo-layer"'
     ]) {
       assert.ok(

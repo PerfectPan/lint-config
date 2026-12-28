@@ -119,13 +119,20 @@ function checkPackageDeps(pkgName, pkgRule, pkgJson, manifestPackages, problems)
 }
 
 function pathsOverlap(left, right) {
-  return (
-    left === right ||
-    left.startsWith(`${right}/`) ||
-    right.startsWith(`${left}/`) ||
-    matchesGlob(left, right) ||
-    matchesGlob(right, left)
-  );
+  const leftSegs = left.split("/");
+  const rightSegs = right.split("/");
+  const limit = Math.min(leftSegs.length, rightSegs.length);
+  for (let i = 0; i < limit; i += 1) {
+    const l = leftSegs[i];
+    const r = rightSegs[i];
+    if (l === "**" || r === "**") {
+      return true;
+    }
+    if (l !== r && !matchesGlob(l, r) && !matchesGlob(r, l)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, problems) {
@@ -144,7 +151,7 @@ function checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, pro
       if (areaName === "entry" || isFilePattern(areaRule.path)) {
         return false;
       }
-      const norm = joinPosix(areaRule.path.replace(/\/\*\*$/, ""));
+      const norm = joinPosix(areaRule.path).replace(/(?:\/\*\*)+$/, "");
       return norm === "src" || hasCatchAllLayer || claimedPaths.some((lp) => pathsOverlap(norm, lp));
     })
     .map(([areaName]) => areaName);
