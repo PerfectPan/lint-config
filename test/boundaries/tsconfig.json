@@ -1,5 +1,12 @@
 {
   "extends": "@perfectpan/lint-config/tsconfig/bundler.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["vite.config.ts", "manifest.ts", "run-tests.ts", "model-extensions.ts", "test/lint-cases.ts"]
+  "include": [
+    "vite.config.ts",
+    "manifest.ts",
+    "run-tests.ts",
+    "model-extensions.ts",
+    "review-regressions.ts",
+    "test/lint-cases.ts"
+  ]
 }

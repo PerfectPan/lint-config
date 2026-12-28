@@ -72,7 +72,8 @@ export default defineConfig({
 
 `defineLint` merges the repository's config into the shared one: `categories`, `options` and `rules` merge key by
 key, `plugins` and `jsPlugins` are added, and `overrides` apply in a fixed order: shared, then the
-[opt-in checks](#opt-in-checks), then the repository's own, because a later override wins.
+[opt-in checks](#opt-in-checks) (`tailwind`, `shadcn`), then the repository's own, and `boundaries` last so no local
+override can weaken the generated boundary rules.
 
 Without `defineLint`, spread every nested value (`...lint.jsPlugins`, `...lint.rules`, `...lint.overrides` first); a
 plain `jsPlugins: []`, `rules: {}` or `overrides: []` replaces the shared ones. The same holds for `fmt.ignorePatterns`: the shared list skips the

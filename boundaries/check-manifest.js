@@ -1,4 +1,4 @@
-import { existsSync, globSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -6,6 +6,7 @@ import {
   contextDirectory,
   contextFacadeFile,
   entryFileOf,
+  isFilePattern,
   isRootContext,
   joinPosix,
   normalizeExports,
@@ -16,86 +17,13 @@ import {
   pkgSrc,
   scopeOf
 } from "./scopes.js";
-
-function readJson(path) {
-  return JSON.parse(readFileSync(path, "utf8"));
-}
+import { discoverWorkspacePackages, readJson } from "./workspace-discovery.js";
 
 function packageBaseName(specifier) {
   if (specifier.startsWith("@")) {
     return specifier.split("/").slice(0, 2).join("/");
   }
   return specifier.split("/")[0] ?? specifier;
-}
-
-function parsePnpmWorkspaceGlobs(text) {
-  const globs = [];
-  let inPackages = false;
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/\s+#.*$/, "").trimEnd();
-    if (line.trim() === "" || line.trim().startsWith("#")) {
-      continue;
-    }
-    if (!inPackages) {
-      if (/^packages\s*:\s*$/.test(line)) {
-        inPackages = true;
-      }
-      continue;
-    }
-    if (!/^\s*-\s+/.test(line)) {
-      break;
-    }
-    const item = line
-      .replace(/^\s*-\s+/, "")
-      .trim()
-      .replace(/^(['"])(.*)\1$/, "$2");
-    if (item !== "") {
-      globs.push(item);
-    }
-  }
-  return globs;
-}
-
-function expandWorkspaceGlobs(root, patterns) {
-  const positives = patterns.filter((pattern) => !pattern.startsWith("!"));
-  const negatives = patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1));
-  const dirs = new Set();
-  for (const pattern of positives) {
-    for (const match of globSync(pattern, { cwd: root, exclude: [...negatives, "**/node_modules/**"] })) {
-      const normalized = match.replaceAll("\\", "/").replace(/\/+$/, "");
-      if (existsSync(join(root, normalized, "package.json"))) {
-        dirs.add(normalized);
-      }
-    }
-  }
-  return [...dirs]
-    .toSorted((left, right) => left.localeCompare(right))
-    .map((folder) => {
-      const manifest = readJson(join(root, folder, "package.json"));
-      return { name: manifest.name, folder };
-    });
-}
-
-function discoverWorkspacePackages(root) {
-  const pnpmWorkspace = join(root, "pnpm-workspace.yaml");
-  if (existsSync(pnpmWorkspace)) {
-    const globs = parsePnpmWorkspaceGlobs(readFileSync(pnpmWorkspace, "utf8"));
-    return expandWorkspaceGlobs(root, globs);
-  }
-  const rootPkgPath = join(root, "package.json");
-  if (!existsSync(rootPkgPath)) {
-    return [];
-  }
-  const rootPkg = readJson(rootPkgPath);
-  const workspaces = Array.isArray(rootPkg.workspaces)
-    ? rootPkg.workspaces
-    : Array.isArray(rootPkg.workspaces?.packages)
-      ? rootPkg.workspaces.packages
-      : undefined;
-  if (workspaces !== undefined) {
-    return expandWorkspaceGlobs(root, workspaces);
-  }
-  return rootPkg.name === undefined ? [] : [{ name: rootPkg.name, folder: "." }];
 }
 
 function findCycles(nodes, edgesOf) {
@@ -190,17 +118,33 @@ function checkPackageDeps(pkgName, pkgRule, pkgJson, manifestPackages, problems)
   }
 }
 
+function checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, problems) {
+  const layerPaths = (manifest.kinds[ctxRule.kind] ?? [])
+    .map((layer) => manifest.layers[layer]?.path)
+    .filter((p) => p !== undefined);
+  const hasCatchAllLayer = layerPaths.some((p) => p === "." || p === "*");
+  const conflicting = Object.entries(pkgRule.areas ?? {})
+    .filter(([areaName, areaRule]) => {
+      if (areaName === "entry" || isFilePattern(areaRule.path)) {
+        return false;
+      }
+      const norm = areaRule.path.replace(/\/\*\*$/, "");
+      return norm === "src" || hasCatchAllLayer || layerPaths.some((lp) => joinPosix("src", lp) === norm);
+    })
+    .map(([areaName]) => areaName);
+  if (conflicting.length > 0) {
+    problems.push(
+      `${pkgName}/${ctxName}: root context cannot share the package with areas (${conflicting.join(", ")})`
+    );
+  }
+}
+
 function checkContextEntry(pkgName, pkgRule, ctxName, ctxRule, contextCount, manifest, problems) {
   if (isRootContext(ctxRule)) {
     if (contextCount > 1) {
       problems.push(`${pkgName}/${ctxName}: root context (directory ".") must be the only context in the package`);
     }
-    const nonEntryAreas = Object.keys(pkgRule.areas ?? {}).filter((area) => area !== "entry");
-    if (nonEntryAreas.length > 0) {
-      problems.push(
-        `${pkgName}/${ctxName}: root context cannot share the package with areas (${nonEntryAreas.join(", ")})`
-      );
-    }
+    checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, problems);
     return;
   }
   if (typeof ctxRule.entry === "string" && (ctxRule.entry.startsWith("/") || ctxRule.entry.split("/").includes(".."))) {
@@ -302,6 +246,8 @@ function checkGlobalRefs(manifest, problems) {
         if (!allAreas.has(areaName)) {
           problems.push(`layer "${layerName}": imports unknown area "${areaName}"`);
         }
+      } else if (!Object.hasOwn(manifest.layers, target)) {
+        problems.push(`layer "${layerName}": imports unknown layer "${target}"`);
       }
     }
     checkWorkspaceAccess(`layer "${layerName}"`, layerRule.workspace, manifest, problems);

@@ -250,9 +250,11 @@ export function policiesOfPackage(manifest, scopes, pkgName) {
 
   return [
     ...forbiddenPolicies(manifest.manifestPath, packageNames, pkgName, fromAny),
+    // Package-level types-only runs before allows so an overlapping `dependsOn` entry with a narrower `from` value
+    // grant still permits value imports there; single type-only entries keep `kind: "type"` on their allows.
+    ...packageTypesOnlyPolicies(manifest, pkgName, pkgRule, dir, fromAny),
     ...pkgScopes.flatMap((scope) => allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope)),
     ...pkgScopes.flatMap((scope) => restrictedContextPolicies(manifest, scopes, pkgName, pkgRule, scope)),
-    ...packageTypesOnlyPolicies(manifest, pkgName, pkgRule, dir, fromAny),
     ...scopeWorkspaceRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir, entityForType, depFromEntity),
     ...deepImportPolicies(manifest, pkgRule, fromAny),
     // Hidden runs after types-only, workspace and deep-import restrictions so a hidden dep always reports [layer]

@@ -15,6 +15,7 @@ import { defineLint } from "@perfectpan/lint-config/vite-plus";
 
 import { manifest } from "./manifest.ts";
 import { testModelExtensions } from "./model-extensions.ts";
+import { testReviewRegressions } from "./review-regressions.ts";
 import { cases } from "./test/lint-cases.ts";
 import viteConfig from "./vite.config.ts";
 
@@ -340,6 +341,7 @@ async function testRunnerErrorPaths(): Promise<void> {
 
 async function main(): Promise<void> {
   testMissingBoundaryRules();
+  testReviewRegressions();
   testCheckManifest();
 
   const runner = createCaseRunner({ root: manifest.root });

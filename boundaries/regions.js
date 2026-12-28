@@ -87,52 +87,20 @@ function scopeGlobs(ruleScope) {
   return [...(ruleScope?.files ?? []), ...(ruleScope?.except ?? [])];
 }
 
-// Specialize cross-directory globs (containing `**/` or wildcard segments that span scopes) against each matching
-// active scope so every sub-region inherits its owning scope's rules and sorts after that scope.
-function specializeDoubleStar(glob, scopes) {
-  const out = new Set();
-  const probeScope = scopeOf(scopes, representative(glob));
-  if (isActiveScope(probeScope)) {
-    out.add(glob);
+function intersectSegment(a, b) {
+  if (a === "*") {
+    return b;
   }
-  const splits = [];
-  for (let idx = glob.indexOf("**/"); idx >= 0; idx = glob.indexOf("**/", idx + 3)) {
-    splits.push([glob.slice(0, idx), glob.slice(idx + 3)]);
+  if (b === "*") {
+    return a;
   }
-  for (const scope of scopes) {
-    if (!isActiveScope(scope) || scope.file === true) {
-      continue;
-    }
-    const dir = scope.pattern;
-    if (
-      matchesGlob(representative(`${dir}/**`), glob) &&
-      matchesGlob(representative(`${dir}/**`).replace(/\.ts$/, ".tsx"), glob)
-    ) {
-      continue;
-    }
-    const dirSegs = dir.split("/");
-    for (const [prefix, tail] of splits) {
-      const underPrefix =
-        prefix === "" ||
-        dir.startsWith(prefix) ||
-        `${dir}/`.startsWith(prefix) ||
-        (prefix.includes("*") && matchesGlob(`${dir}/__probe__`, `${prefix}**`));
-      if (underPrefix) {
-        out.add(`${dir}/**/${tail}`);
-        continue;
-      }
-      // Handle concrete prefix crossing a wildcard scope segment (e.g. `domain/order/**/exempt/**` vs `domain/*/adapters`).
-      const prefixSegs = prefix.replace(/\/$/, "").split("/");
-      if (
-        dir.includes("*") &&
-        prefixSegs.length < dirSegs.length &&
-        prefixSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]))
-      ) {
-        out.add(`${[...prefixSegs, ...dirSegs.slice(prefixSegs.length)].join("/")}/**/${tail}`);
-      }
-    }
+  if (!a.includes("*")) {
+    return a;
   }
-  return [...out];
+  if (!b.includes("*")) {
+    return b;
+  }
+  return a.replaceAll("*", "").length >= b.replaceAll("*", "").length ? a : b;
 }
 
 function specializeWildcardSegments(glob, scopes) {
@@ -154,15 +122,91 @@ function specializeWildcardSegments(glob, scopes) {
         hasTrailingGlobstar &&
         globSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]) || matchesGlob(dirSegs[i], seg))
       ) {
-        const merged = globSegs.map((seg, i) => (seg.includes("*") ? dirSegs[i] : seg));
+        const merged = globSegs.map((seg, i) => intersectSegment(seg, dirSegs[i]));
         out.add(`${[...merged, ...dirSegs.slice(globSegs.length)].join("/")}/**`);
       }
       continue;
     }
     if (dirSegs.every((seg, i) => matchesGlob(seg, globSegs[i]) || matchesGlob(globSegs[i], seg))) {
-      const merged = dirSegs.map((seg, i) => (seg.includes("*") ? globSegs[i] : seg));
+      const merged = dirSegs.map((seg, i) => intersectSegment(seg, globSegs[i]));
       const joined = [...merged, ...globSegs.slice(dirSegs.length)].join("/");
       out.add(hasTrailingGlobstar ? `${joined}/**` : joined);
+    }
+  }
+  return [...out];
+}
+
+function addOverlapSpecializations(out, prefix, tail, dirSegs, scopes) {
+  const tailSegs = tail.split("/");
+  const maxOverlap = Math.min(dirSegs.length, tailSegs.length - 1);
+  for (let k = 1; k <= maxOverlap; k += 1) {
+    const dirSuffix = dirSegs.slice(-k);
+    const tailPrefix = tailSegs.slice(0, k);
+    if (!dirSuffix.every((seg, idx) => matchesGlob(seg, tailPrefix[idx]) || matchesGlob(tailPrefix[idx], seg))) {
+      continue;
+    }
+    const headDir = dirSegs.slice(0, -k).join("/");
+    const prefixOk =
+      prefix === "" ||
+      headDir.startsWith(prefix) ||
+      `${headDir}/`.startsWith(prefix) ||
+      (prefix.includes("*") && headDir !== "" && matchesGlob(`${headDir}/__probe__`, `${prefix}**`));
+    if (!prefixOk) {
+      continue;
+    }
+    const overlap = dirSuffix.map((seg, idx) => intersectSegment(seg, tailPrefix[idx]));
+    const combined = [...dirSegs.slice(0, -k), ...overlap, ...tailSegs.slice(k)].join("/");
+    const expanded = combined.endsWith("/**") ? specializeWildcardSegments(combined, scopes) : [combined];
+    for (const entry of expanded) {
+      out.add(entry);
+    }
+  }
+}
+
+// Specialize cross-directory globs (containing `**/` or wildcard segments that span scopes) against each matching
+// active scope so every sub-region inherits its owning scope's rules and sorts after that scope.
+function specializeDoubleStar(glob, scopes) {
+  const out = new Set();
+  const probeScope = scopeOf(scopes, representative(glob));
+  if (isActiveScope(probeScope)) {
+    out.add(glob);
+  }
+  const splits = [];
+  for (let idx = glob.indexOf("**/"); idx >= 0; idx = glob.indexOf("**/", idx + 3)) {
+    splits.push([glob.slice(0, idx), glob.slice(idx + 3)]);
+  }
+  for (const scope of scopes) {
+    if (!isActiveScope(scope) || scope.file === true) {
+      continue;
+    }
+    const dir = scope.pattern;
+    const dirSegs = dir.split("/");
+    const coversWholeDir =
+      matchesGlob(representative(`${dir}/**`), glob) &&
+      matchesGlob(representative(`${dir}/**`).replace(/\.ts$/, ".tsx"), glob);
+    for (const [prefix, tail] of splits) {
+      addOverlapSpecializations(out, prefix, tail, dirSegs, scopes);
+      if (coversWholeDir) {
+        continue;
+      }
+      const underPrefix =
+        prefix === "" ||
+        dir.startsWith(prefix) ||
+        `${dir}/`.startsWith(prefix) ||
+        (prefix.includes("*") && matchesGlob(`${dir}/__probe__`, `${prefix}**`));
+      if (underPrefix) {
+        out.add(`${dir}/**/${tail}`);
+        continue;
+      }
+      // Handle concrete prefix crossing a wildcard scope segment (e.g. `domain/order/**/exempt/**` vs `domain/*/adapters`).
+      const prefixSegs = prefix.replace(/\/$/, "").split("/");
+      if (
+        dir.includes("*") &&
+        prefixSegs.length < dirSegs.length &&
+        prefixSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]))
+      ) {
+        out.add(`${[...prefixSegs, ...dirSegs.slice(prefixSegs.length)].join("/")}/**/${tail}`);
+      }
     }
   }
   return [...out];

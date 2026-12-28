@@ -250,6 +250,26 @@ function checkLintOverrides(rel, actual, exp, bnd, allowOverrides, problems) {
   );
 }
 
+function checkBoundaryMeta(rel, actual, bnd, problems) {
+  for (const plugin of bnd.jsPlugins) {
+    if (!Array.isArray(actual.jsPlugins) || !actual.jsPlugins.some((candidate) => eq(candidate, plugin))) {
+      problems.push(`${rel}: lint.jsPlugins is missing boundary plugin ${j(plugin)}`);
+    }
+  }
+  for (const [k, v] of Object.entries(bnd.settings)) {
+    if (!isObj(actual.settings) || !eq(actual.settings[k], v)) {
+      problems.push(`${rel}: lint.settings[${j(k)}] must match generated boundary settings`);
+    }
+  }
+  if (isObj(actual.settings)) {
+    for (const k of Object.keys(actual.settings)) {
+      if (k.startsWith("boundaries/") && !hasOwn(bnd.settings, k)) {
+        problems.push(`${rel}: lint.settings[${j(k)}] is not allowed when boundaries is enabled`);
+      }
+    }
+  }
+}
+
 function checkLint(rel, actual, policy, problems) {
   if (!checkSection(rel, "lint", actual, policy, problems)) {
     return;
@@ -271,16 +291,7 @@ function checkLint(rel, actual, policy, problems) {
     problems.push(`${rel}: lint.jsPlugins must start with the shared baseline entries in order`);
   }
   if (bnd) {
-    for (const plugin of bnd.jsPlugins) {
-      if (!Array.isArray(actual.jsPlugins) || !actual.jsPlugins.some((candidate) => eq(candidate, plugin))) {
-        problems.push(`${rel}: lint.jsPlugins is missing boundary plugin ${j(plugin)}`);
-      }
-    }
-    for (const [k, v] of Object.entries(bnd.settings)) {
-      if (!isObj(actual.settings) || !eq(actual.settings[k], v)) {
-        problems.push(`${rel}: lint.settings[${j(k)}] must match generated boundary settings`);
-      }
-    }
+    checkBoundaryMeta(rel, actual, bnd, problems);
   }
   if (actual.ignorePatterns !== undefined) {
     checkPatterns(rel, "lint.ignorePatterns", actual.ignorePatterns, true, problems);

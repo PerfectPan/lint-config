@@ -732,5 +732,20 @@ describe("checkViteConfigPolicy security regressions", () => {
       loadConfig: async () => afterCfg
     });
     hasProblem(afterResult.problems, "must match generated boundary overrides at the tail");
+
+    const extraSettingCfg = {
+      fmt: structuredClone(fmt),
+      lint: defineLint({
+        boundaries,
+        settings: { "boundaries/ignore": ["**/*.ts"], "boundaries/include": [] }
+      })
+    };
+    const extraSettingResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => extraSettingCfg
+    });
+    hasProblem(extraSettingResult.problems, 'lint.settings["boundaries/ignore"] is not allowed');
+    hasProblem(extraSettingResult.problems, 'lint.settings["boundaries/include"] is not allowed');
   });
 });
