@@ -314,11 +314,14 @@ The preset rules and their reasons are in [docs/decisions.md](docs/decisions.md#
   (`literalValues: false` turns that last rule off). Needs `eslint-plugin-better-tailwindcss` 4.10 or later.
 - `shadcn: { ui, elements }` keeps the listed `elements` and Radix primitives inside the shadcn/ui files in `ui`, and
   lets those files hold several components. Needs no extra dependency.
-- `boundaries: manifest` enforces a manifest-driven architecture boundary layout across packages, contexts, layers,
-  root areas, entries, pinned specifiers, named-import allowlists, syntax rules and globals. Needs
-  `eslint-plugin-boundaries` (>= 7.4.5), `eslint-import-resolver-typescript` (>= 4.4.5), `eslint` (>= 10) and
-  `oxlint-plugin-eslint` (>= 1.94.0). Boundary overrides are appended last so earlier overrides cannot weaken them;
-  derive `manifest.root` from `import.meta.url` so `createCaseRunner` copies resolve against the temp directory.
+- `boundaries: manifest | { manifest, package }` enforces a manifest-driven architecture boundary layout across
+  packages, contexts (including custom or absent facades), layers (including `area:<name>`, subpath `hidden`,
+  fine-grained `WorkspaceAccess` grants and `kindGated: false`), root areas, entries, pinned specifiers,
+  `dynamicImportExcept`, named-import allowlists, syntax rules and globals. Needs `eslint-plugin-boundaries` (>= 7.4.5),
+  `eslint-import-resolver-typescript` (>= 4.4.5), `eslint` (>= 10) and `oxlint-plugin-eslint` (>= 1.94.0). Pass
+  `{ manifest, package }` when running `vp lint` per package. Boundary overrides are appended last so earlier
+  overrides cannot weaken them; derive `manifest.root` from `import.meta.url` so `createCaseRunner` copies resolve
+  against the temp directory.
 
 `@perfectpan/lint-config/boundaries` exports the manifest types, `boundaryLint`, `missingBoundaryRules`,
 `checkManifest`, and the framework-agnostic test helpers (`allowed`, `rejects`, `fresh`, `createCaseRunner`). See

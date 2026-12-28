@@ -38,9 +38,17 @@ export function rejects(name, pkg, path, source, rule, ...more) {
   return { name, pkg, path, source, expected };
 }
 
+function pkgDirOf(entry) {
+  return entry.pkg.replaceAll("\\", "/").replace(/^\.\/+|\/+$/g, "");
+}
+
+function relPathOf(entry) {
+  return entry.path.replaceAll("\\", "/").replace(/^\.\//, "");
+}
+
 function caseFilePath(entry) {
-  const rel = entry.path.replaceAll("\\", "/").replace(/^\.\//, "");
-  const pkg = entry.pkg.replaceAll("\\", "/").replace(/^\.\/+|\/+$/g, "");
+  const rel = relPathOf(entry);
+  const pkg = pkgDirOf(entry);
   return pkg === "" || pkg === "." ? rel : `${pkg}/${rel}`;
 }
 
@@ -69,11 +77,16 @@ function ruleOf({ code = "", message = "", help = "" }) {
   return code === "" ? "parse" : `other:${code}`;
 }
 
-function batchCases(cases) {
+function batchCases(cases, perPackage) {
   const batches = [];
   for (const [index, entry] of cases.entries()) {
+    const pkg = pkgDirOf(entry);
     const file = caseFilePath(entry);
-    const batch = batches.find((candidate) => !candidate.some((other) => caseFilePath(other.entry) === file));
+    const batch = batches.find(
+      (candidate) =>
+        (!perPackage || pkgDirOf(candidate[0].entry) === pkg) &&
+        !candidate.some((other) => caseFilePath(other.entry) === file)
+    );
     if (batch === undefined) {
       batches.push([{ index, entry }]);
     } else {
@@ -204,7 +217,7 @@ function parseReport(stdout) {
   return parsed;
 }
 
-function runVpLint(copy, root, files, caseNames) {
+function runVpLint(runCwd, copy, root, files, caseNames) {
   let vpBin;
   try {
     vpBin = resolveVpBin(copy, root);
@@ -214,7 +227,7 @@ function runVpLint(copy, root, files, caseNames) {
     });
   }
   const result = spawnSync(process.execPath, [vpBin, "lint", "--format", "json", ...files], {
-    cwd: copy,
+    cwd: runCwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024
   });
@@ -241,7 +254,7 @@ function runVpLint(copy, root, files, caseNames) {
   }
   return diagnostics.map((diagnostic) => ({
     ...diagnostic,
-    filename: relative(copy, resolve(copy, diagnostic.filename)).split(sep).join("/")
+    filename: relative(runCwd, resolve(runCwd, diagnostic.filename)).split(sep).join("/")
   }));
 }
 
@@ -249,10 +262,11 @@ function runVpLint(copy, root, files, caseNames) {
  * Creates a framework-agnostic runner that copies the repository into a temporary directory, links `node_modules`,
  * disables type-aware linting in the copy, and runs non-conflicting case batches through `vp lint --format json`.
  */
-export function createCaseRunner({ root, prepare, configFile = "vite.config.ts" }) {
+export function createCaseRunner({ root, prepare, configFile = "vite.config.ts", perPackage = false }) {
   const realRoot = realpathSync.native(root);
   let copyDir;
   let initialized = false;
+  const wrappedDirs = new Set();
 
   async function ensureCopy() {
     if (initialized) {
@@ -265,12 +279,16 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts" 
       if (prepare !== undefined) {
         await prepare(copyDir);
       }
-      wrapConfig(copyDir, configFile);
+      if (!perPackage) {
+        wrapConfig(copyDir, configFile);
+        wrappedDirs.add(copyDir);
+      }
       initialized = true;
       return copyDir;
     } catch (error) {
       rmSync(copyDir, { recursive: true, force: true });
       copyDir = undefined;
+      wrappedDirs.clear();
       throw error;
     }
   }
@@ -279,7 +297,13 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts" 
     async run(cases) {
       const copy = await ensureCopy();
       const resultsByIndex = new Map();
-      for (const batch of batchCases(cases)) {
+      for (const batch of batchCases(cases, perPackage)) {
+        const pkg = perPackage ? pkgDirOf(batch[0].entry) : "";
+        const runCwd = perPackage && pkg !== "" && pkg !== "." ? join(copy, pkg) : copy;
+        if (perPackage && !wrappedDirs.has(runCwd) && existsSync(join(runCwd, configFile))) {
+          wrapConfig(runCwd, configFile);
+          wrappedDirs.add(runCwd);
+        }
         const undo = batch.map(({ entry }) => {
           const absFile = join(copy, caseFilePath(entry));
           if (existsSync(absFile)) {
@@ -292,15 +316,16 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts" 
           return () => rmSync(created ?? absFile, { recursive: true, force: true });
         });
         try {
-          const files = batch.map(({ entry }) => caseFilePath(entry));
+          const files = batch.map(({ entry }) => (perPackage ? relPathOf(entry) : caseFilePath(entry)));
           const diagnostics = runVpLint(
+            runCwd,
             copy,
             realRoot,
             files,
             batch.map(({ entry }) => entry.name)
           );
           for (const { index, entry } of batch) {
-            const file = caseFilePath(entry);
+            const file = perPackage ? relPathOf(entry) : caseFilePath(entry);
             const own = diagnostics.filter((diagnostic) => diagnostic.filename === file);
             const reported = [...new Set(own.map(ruleOf).filter((tag) => tag !== undefined))].toSorted((a, b) =>
               a.localeCompare(b)
@@ -322,6 +347,7 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts" 
         rmSync(copyDir, { recursive: true, force: true });
         copyDir = undefined;
         initialized = false;
+        wrappedDirs.clear();
       }
     }
   };

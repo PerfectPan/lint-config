@@ -4,11 +4,14 @@ import { join } from "node:path";
 import {
   buildScopes,
   contextDirectory,
+  contextFacadeFile,
   entryFileOf,
   isRootContext,
   joinPosix,
   normalizeExports,
+  normalizeHiddenEntry,
   normalizeSubpath,
+  normalizeWorkspaceGrant,
   pkgDir,
   pkgSrc,
   scopeOf
@@ -108,7 +111,7 @@ function findCycles(nodes, edgesOf) {
       return;
     }
     visited.add(node);
-    for (const next of edgesOf(node)) {
+    for (const next of new Set(edgesOf(node))) {
       visit(next, [...trail, node]);
     }
   };
@@ -187,57 +190,67 @@ function checkPackageDeps(pkgName, pkgRule, pkgJson, manifestPackages, problems)
   }
 }
 
+function checkContextEntry(pkgName, pkgRule, ctxName, ctxRule, contextCount, manifest, problems) {
+  if (isRootContext(ctxRule)) {
+    if (contextCount > 1) {
+      problems.push(`${pkgName}/${ctxName}: root context (directory ".") must be the only context in the package`);
+    }
+    const nonEntryAreas = Object.keys(pkgRule.areas ?? {}).filter((area) => area !== "entry");
+    if (nonEntryAreas.length > 0) {
+      problems.push(
+        `${pkgName}/${ctxName}: root context cannot share the package with areas (${nonEntryAreas.join(", ")})`
+      );
+    }
+    return;
+  }
+  if (typeof ctxRule.entry === "string" && (ctxRule.entry.startsWith("/") || ctxRule.entry.split("/").includes(".."))) {
+    problems.push(`${pkgName}/${ctxName}: invalid context entry "${ctxRule.entry}"`);
+    return;
+  }
+  if (ctxRule.entry !== false) {
+    const facadeFile = contextFacadeFile(ctxRule);
+    const pubFile = join(manifest.root, contextDirectory(pkgRule, ctxName, ctxRule), facadeFile);
+    if (!existsSync(pubFile)) {
+      problems.push(
+        `${pkgName}/${ctxName}: missing ${facadeFile} (${contextDirectory(pkgRule, ctxName, ctxRule)}/${facadeFile})`
+      );
+    }
+  }
+}
+
+function checkOneContext(pkgName, pkgRule, ctxName, ctxRule, contextCount, manifest, dirs, problems) {
+  if (!Object.hasOwn(manifest.kinds, ctxRule.kind)) {
+    problems.push(`${pkgName}/${ctxName}: unknown context kind "${ctxRule.kind}"`);
+  }
+  const rawDir = ctxRule.directory ?? ctxName;
+  if (rawDir !== "." && (rawDir.startsWith("/") || rawDir.split("/").includes(".."))) {
+    problems.push(`${pkgName}/${ctxName}: invalid context directory "${rawDir}"`);
+  }
+  checkContextEntry(pkgName, pkgRule, ctxName, ctxRule, contextCount, manifest, problems);
+  const resolvedDir = contextDirectory(pkgRule, ctxName, ctxRule);
+  for (const [otherName, otherDir] of dirs) {
+    if (otherDir === resolvedDir || otherDir.startsWith(`${resolvedDir}/`) || resolvedDir.startsWith(`${otherDir}/`)) {
+      problems.push(
+        `${pkgName}/${ctxName}: context directory "${resolvedDir}" overlaps with "${otherName}" ("${otherDir}")`
+      );
+    }
+  }
+  dirs.set(ctxName, resolvedDir);
+
+  for (const dep of ctxRule.dependsOn) {
+    const target = typeof dep === "string" ? dep : dep.context;
+    if (!Object.hasOwn(pkgRule.contexts, target)) {
+      problems.push(`${pkgName}/${ctxName}: dependsOn references unknown context "${target}"`);
+    }
+  }
+}
+
 function checkContexts(pkgName, pkgRule, manifest, problems) {
   const entries = Object.entries(pkgRule.contexts);
   const dirs = new Map();
   for (const [ctxName, ctxRule] of entries) {
-    if (!Object.hasOwn(manifest.kinds, ctxRule.kind)) {
-      problems.push(`${pkgName}/${ctxName}: unknown context kind "${ctxRule.kind}"`);
-    }
-    const rawDir = ctxRule.directory ?? ctxName;
-    if (rawDir !== "." && (rawDir.startsWith("/") || rawDir.split("/").includes(".."))) {
-      problems.push(`${pkgName}/${ctxName}: invalid context directory "${rawDir}"`);
-    }
-    if (isRootContext(ctxRule)) {
-      if (entries.length > 1) {
-        problems.push(`${pkgName}/${ctxName}: root context (directory ".") must be the only context in the package`);
-      }
-      const nonEntryAreas = Object.keys(pkgRule.areas ?? {}).filter((area) => area !== "entry");
-      if (nonEntryAreas.length > 0) {
-        problems.push(
-          `${pkgName}/${ctxName}: root context cannot share the package with areas (${nonEntryAreas.join(", ")})`
-        );
-      }
-    } else {
-      const pubFile = join(manifest.root, contextDirectory(pkgRule, ctxName, ctxRule), "public.ts");
-      if (!existsSync(pubFile)) {
-        problems.push(
-          `${pkgName}/${ctxName}: missing public.ts (${contextDirectory(pkgRule, ctxName, ctxRule)}/public.ts)`
-        );
-      }
-    }
-    const resolvedDir = contextDirectory(pkgRule, ctxName, ctxRule);
-    for (const [otherName, otherDir] of dirs) {
-      if (
-        otherDir === resolvedDir ||
-        otherDir.startsWith(`${resolvedDir}/`) ||
-        resolvedDir.startsWith(`${otherDir}/`)
-      ) {
-        problems.push(
-          `${pkgName}/${ctxName}: context directory "${resolvedDir}" overlaps with "${otherName}" ("${otherDir}")`
-        );
-      }
-    }
-    dirs.set(ctxName, resolvedDir);
-
-    for (const dep of ctxRule.dependsOn) {
-      const target = typeof dep === "string" ? dep : dep.context;
-      if (!Object.hasOwn(pkgRule.contexts, target)) {
-        problems.push(`${pkgName}/${ctxName}: dependsOn references unknown context "${target}"`);
-      }
-    }
+    checkOneContext(pkgName, pkgRule, ctxName, ctxRule, entries.length, manifest, dirs, problems);
   }
-
   for (const cycle of findCycles(Object.keys(pkgRule.contexts), (ctx) =>
     pkgRule.contexts[ctx].dependsOn
       .map((dep) => (typeof dep === "string" ? dep : dep.context))
@@ -247,7 +260,34 @@ function checkContexts(pkgName, pkgRule, manifest, problems) {
   }
 }
 
+function checkWorkspaceAccess(owner, workspace, manifest, problems) {
+  if (!Array.isArray(workspace)) {
+    return;
+  }
+  for (const raw of workspace) {
+    const grant = normalizeWorkspaceGrant(raw);
+    if (grant.package === "*") {
+      continue;
+    }
+    const target = manifest.packages[grant.package];
+    if (target === undefined) {
+      problems.push(`${owner}: workspace references unknown package "${grant.package}"`);
+      continue;
+    }
+    const targetExports = normalizeExports(target.exports);
+    if (grant.subpaths === undefined || targetExports === undefined) {
+      continue;
+    }
+    for (const subpath of grant.subpaths) {
+      if (!Object.hasOwn(targetExports, subpath)) {
+        problems.push(`${owner}: workspace subpath "${subpath}" is not exported by ${grant.package}`);
+      }
+    }
+  }
+}
+
 function checkGlobalRefs(manifest, problems) {
+  const allAreas = new Set(Object.values(manifest.packages).flatMap((pkg) => Object.keys(pkg.areas ?? {})));
   for (const [kind, layerNames] of Object.entries(manifest.kinds)) {
     for (const layerName of layerNames) {
       if (!Object.hasOwn(manifest.layers, layerName)) {
@@ -256,9 +296,19 @@ function checkGlobalRefs(manifest, problems) {
     }
   }
   for (const [layerName, layerRule] of Object.entries(manifest.layers)) {
-    for (const hiddenPkg of layerRule.hidden ?? []) {
-      if (!Object.hasOwn(manifest.packages, hiddenPkg)) {
-        problems.push(`layer "${layerName}": hidden references unknown package "${hiddenPkg}"`);
+    for (const target of layerRule.imports) {
+      if (target.startsWith("area:")) {
+        const areaName = target.slice("area:".length);
+        if (!allAreas.has(areaName)) {
+          problems.push(`layer "${layerName}": imports unknown area "${areaName}"`);
+        }
+      }
+    }
+    checkWorkspaceAccess(`layer "${layerName}"`, layerRule.workspace, manifest, problems);
+    for (const hiddenSpec of layerRule.hidden ?? []) {
+      const parsed = normalizeHiddenEntry(manifest.packages, hiddenSpec);
+      if (!Object.hasOwn(manifest.packages, parsed.package)) {
+        problems.push(`layer "${layerName}": hidden references unknown package "${hiddenSpec}"`);
       }
     }
   }
@@ -283,8 +333,9 @@ function checkDependsOn(pkgName, pkgRule, manifest, problems) {
   }
 }
 
-function checkAreas(pkgName, pkgRule, problems) {
+function checkAreas(pkgName, pkgRule, manifest, problems) {
   for (const [areaName, areaRule] of Object.entries(pkgRule.areas ?? {})) {
+    checkWorkspaceAccess(`${pkgName}:${areaName}`, areaRule.workspace, manifest, problems);
     for (const target of areaRule.imports) {
       if (target.startsWith("context:")) {
         const ctxName = target.slice("context:".length);
@@ -328,7 +379,7 @@ function checkPackage(pkgName, pkgRule, manifest, scopes, problems) {
   }
 
   checkDependsOn(pkgName, pkgRule, manifest, problems);
-  checkAreas(pkgName, pkgRule, problems);
+  checkAreas(pkgName, pkgRule, manifest, problems);
 
   for (const entry of pkgRule.entries ?? []) {
     const relEntry = entryFileOf(pkgRule, entry);

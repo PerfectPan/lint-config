@@ -675,4 +675,62 @@ describe("checkViteConfigPolicy security regressions", () => {
       "must not fall back to walkDirectory and bypass .gitignore"
     );
   });
+
+  it("validates boundaries alone, shadcn + boundaries combined, and rejects overrides after boundaries", async () => {
+    const root = makeRepo({ "vite.config.ts": "" });
+    const shadcn = { ui: ["src/components/ui/*.tsx"], elements: ["button"] };
+    const boundaries = {
+      root,
+      manifestPath: "boundaries.ts",
+      packages: {
+        app: {
+          folder: ".",
+          external: [],
+          dependsOn: [],
+          contexts: {
+            orders: { kind: "business", dependsOn: [] }
+          }
+        }
+      },
+      layers: {
+        domain: {
+          path: "domain",
+          imports: ["domain"],
+          external: false,
+          workspace: "none",
+          upstream: "type",
+          nodeBuiltins: false
+        }
+      },
+      kinds: { business: ["domain"] }
+    };
+
+    const aloneCfg = { fmt: structuredClone(fmt), lint: defineLint({ boundaries }) };
+    const aloneResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => aloneCfg
+    });
+    assert.deepEqual(aloneResult.problems, []);
+
+    const comboCfg = { fmt: structuredClone(fmt), lint: defineLint({ shadcn, boundaries }) };
+    const comboResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { shadcn, boundaries } } },
+      loadConfig: async () => comboCfg
+    });
+    assert.deepEqual(comboResult.problems, []);
+
+    const afterCfg = structuredClone(aloneCfg);
+    afterCfg.lint.overrides.push({
+      files: ["src/orders/domain/x.ts"],
+      rules: { "import/no-nodejs-modules": "off" }
+    });
+    const afterResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => afterCfg
+    });
+    hasProblem(afterResult.problems, "must match generated boundary overrides at the tail");
+  });
 });

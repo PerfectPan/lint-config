@@ -1,6 +1,6 @@
 import type { OxlintConfig } from "vite-plus/lint";
 
-import type { BoundaryManifest } from "./boundaries/index.js";
+import type { BoundaryOptions } from "./boundaries/index.js";
 
 // Structural literal types instead of importing OxlintConfig/OxfmtConfig: the config objects then
 // stay assignable across vite-plus, oxlint and oxfmt versions whose type definitions differ.
@@ -71,6 +71,6 @@ export declare function defineLint(
   config?: OxlintConfig & {
     tailwind?: false | TailwindOptions;
     shadcn?: false | ShadcnOptions;
-    boundaries?: false | BoundaryManifest;
+    boundaries?: false | BoundaryOptions;
   }
 ): OxlintConfig;

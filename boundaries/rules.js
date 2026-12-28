@@ -7,6 +7,7 @@ import {
   declarationFilesOf,
   nonTsSourceFilesOf,
   normalizeExports,
+  pkgDir,
   scopeOf,
   sourceFilesOf
 } from "./scopes.js";
@@ -154,6 +155,38 @@ function importNameRulesFor(manifest, probe, sourceScope) {
   return { patterns, selectors };
 }
 
+function toPackageRelativeGlobs(dir, globs) {
+  if (dir === undefined || dir === "") {
+    return globs;
+  }
+  const prefix = `${dir}/`;
+  const testSet = new Set(TEST_FILES);
+  return globs.flatMap((glob) => {
+    if (testSet.has(glob) || glob.startsWith("**/")) {
+      return [glob];
+    }
+    if (glob.startsWith(prefix)) {
+      return [glob.slice(prefix.length)];
+    }
+    return [];
+  });
+}
+
+function toPackageRelativeOverride(dir, override) {
+  if (dir === undefined || dir === "") {
+    return override;
+  }
+  const files = toPackageRelativeGlobs(dir, override.files);
+  if (files.length === 0) {
+    return undefined;
+  }
+  const next = { ...override, files };
+  if (override.excludeFiles !== undefined) {
+    next.excludeFiles = toPackageRelativeGlobs(dir, override.excludeFiles);
+  }
+  return next;
+}
+
 function syntaxSelectorsFor(manifest, probe, sourceScope, pinnedPatterns, importNameSelectors) {
   const selectors = [];
   if (sourceScope?.undeclared === true) {
@@ -162,11 +195,13 @@ function syntaxSelectorsFor(manifest, probe, sourceScope, pinnedPatterns, import
       message: `[undeclared-source] declare the owning context or area before adding source (${manifest.manifestPath})`
     });
   }
-  selectors.push({
-    selector: "ImportExpression[source.type!='Literal']",
-    message:
-      "[dynamic-import] dynamic import() needs a string literal specifier so that the import graph can be checked"
-  });
+  if (!matchesAnyPath(probe, manifest.dynamicImportExcept ?? [])) {
+    selectors.push({
+      selector: "ImportExpression[source.type!='Literal']",
+      message:
+        "[dynamic-import] dynamic import() needs a string literal specifier so that the import graph can be checked"
+    });
+  }
   for (const pattern of pinnedPatterns) {
     selectors.push({
       selector: `TSImportType > Literal[value=/${pattern.regex.replaceAll("/", "\\/")}/]`,
@@ -271,14 +306,20 @@ function absentOverrides(manifest, scopes, nonTsSourceFiles) {
  * region excludes every more specific region that follows it), dedicated `[context-kind]` overrides for absent layers
  * (excluded from normal regions so no rule sub-region can shadow them), and the always-on `source-file` override.
  */
-export function buildRuleOverrides(manifest, scopes) {
-  const nonTsSourceFiles = nonTsSourceFilesOf(manifest);
-  const absentPatterns = scopes.filter((scope) => scope.layer === "absent").map((scope) => `${scope.pattern}/**`);
+export function buildRuleOverrides(manifest, scopes, targetPkg) {
+  const targetDir = targetPkg === undefined ? undefined : pkgDir(manifest.packages[targetPkg].folder);
+  const targetManifest =
+    targetPkg === undefined ? manifest : { ...manifest, packages: { [targetPkg]: manifest.packages[targetPkg] } };
+  const ownScopes = targetPkg === undefined ? scopes : scopes.filter((scope) => scope.packageKey === targetPkg);
+  const nonTsSourceFiles = nonTsSourceFilesOf(targetManifest);
+  const absentPatterns = ownScopes.filter((scope) => scope.layer === "absent").map((scope) => `${scope.pattern}/**`);
   const baseExcludes = [...TEST_FILES, ...nonTsSourceFiles, ...absentPatterns];
-  const regions = ruleRegions(manifest, scopes);
-  return [
-    ...regions.map((region, index) => regionOverride(manifest, scopes, baseExcludes, region, regions.slice(index + 1))),
-    ...absentOverrides(manifest, scopes, nonTsSourceFiles),
+  const regions = ruleRegions(manifest, scopes, targetPkg);
+  const overrides = [
+    ...regions.map((region, index) =>
+      regionOverride(manifest, ownScopes, baseExcludes, region, regions.slice(index + 1))
+    ),
+    ...absentOverrides(manifest, ownScopes, nonTsSourceFiles),
     {
       files: nonTsSourceFiles,
       excludeFiles: TEST_FILES,
@@ -294,12 +335,18 @@ export function buildRuleOverrides(manifest, scopes) {
       }
     }
   ];
+  return targetDir === undefined
+    ? overrides
+    : overrides.map((override) => toPackageRelativeOverride(targetDir, override)).filter(Boolean);
 }
 
-export function dependencyOverride(manifest, scopes, policies) {
-  return {
-    files: sourceFilesOf(manifest),
-    excludeFiles: [...TEST_FILES, ...declarationFilesOf(manifest)],
+export function dependencyOverride(manifest, scopes, policies, targetPkg) {
+  const targetDir = targetPkg === undefined ? undefined : pkgDir(manifest.packages[targetPkg].folder);
+  const targetManifest =
+    targetPkg === undefined ? manifest : { ...manifest, packages: { [targetPkg]: manifest.packages[targetPkg] } };
+  const override = {
+    files: sourceFilesOf(targetManifest),
+    excludeFiles: [...TEST_FILES, ...declarationFilesOf(targetManifest)],
     plugins: ["import"],
     rules: {
       "boundaries/dependencies": [
@@ -316,4 +363,5 @@ export function dependencyOverride(manifest, scopes, policies) {
       ]
     }
   };
+  return targetDir === undefined ? override : toPackageRelativeOverride(targetDir, override);
 }

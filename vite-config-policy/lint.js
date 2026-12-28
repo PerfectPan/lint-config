@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as eq } from "node:util";
 
+import { boundaryLint } from "../boundaries/generate.js";
 import { shadcnOverrides } from "../shadcn/index.js";
 import { tailwindOverrides, tailwindPlugins } from "../tailwind/index.js";
 import { lint } from "../vite-plus.js";
@@ -207,17 +208,28 @@ function checkExtraOverride(rel, i, ov, expRules, protRules, allowed, problems) 
   }
 }
 
-function checkLintOverrides(rel, actual, exp, allowOverrides, problems) {
+function checkLintOverrides(rel, actual, exp, bnd, allowOverrides, problems) {
   const allowed = Array.isArray(allowOverrides)
     ? allowOverrides.map((e, i) => validateAllowEntry(rel, i, e, problems)).filter(Boolean)
     : (allowOverrides !== undefined && problems.push(`${rel}: allowOverrides must be an array`), []);
-  if (!Array.isArray(actual) || actual.length < exp.overrides.length) {
-    problems.push(`${rel}: lint.overrides must start with all ${exp.overrides.length} baseline overrides`);
+  const tailLen = bnd ? bnd.overrides.length : 0;
+  if (!Array.isArray(actual) || actual.length < exp.overrides.length + tailLen) {
+    problems.push(
+      `${rel}: lint.overrides must include all ${exp.overrides.length} baseline overrides${bnd ? ` followed by all ${tailLen} boundary overrides` : ""}`
+    );
     return;
   }
   exp.overrides.forEach(
     (e, i) => !eq(actual[i], e) && problems.push(`${rel}: lint.overrides[${i}] must match shared baseline`)
   );
+  if (bnd) {
+    const start = actual.length - tailLen;
+    bnd.overrides.forEach(
+      (e, i) =>
+        !eq(actual[start + i], e) &&
+        problems.push(`${rel}: lint.overrides[${start + i}] must match generated boundary overrides at the tail`)
+    );
+  }
   const prot = new Map();
   for (const ov of exp.overrides) {
     for (const [n, c] of Object.entries(ov.rules ?? {})) {
@@ -226,8 +238,9 @@ function checkLintOverrides(rel, actual, exp, allowOverrides, problems) {
       }
     }
   }
+  const midEnd = bnd ? actual.length - tailLen : actual.length;
   actual
-    .slice(exp.overrides.length)
+    .slice(exp.overrides.length, midEnd)
     .forEach((ov, k) => checkExtraOverride(rel, exp.overrides.length + k, ov, exp.rules, prot, allowed, problems));
   problems.push(
     ...allowed.flatMap((e) => {
@@ -245,6 +258,7 @@ function checkLint(rel, actual, policy, problems) {
     problems.push(`${rel}: lint.extends is not allowed; compose through defineLint instead`);
   }
   const exp = buildExpectedLint(rel, policy, actual, problems);
+  const bnd = policy !== true && policy.boundaries ? boundaryLint(policy.boundaries) : undefined;
   const badMeta = ["categories", "options"].filter((k) => !eq(actual[k], exp[k]));
   const miss = isStrArr(actual.plugins) ? exp.plugins.filter((p) => !actual.plugins.includes(p)) : undefined;
   problems.push(
@@ -256,11 +270,23 @@ function checkLint(rel, actual, policy, problems) {
   if (!Array.isArray(actual.jsPlugins) || exp.jsPlugins.some((p, i) => !eq(actual.jsPlugins[i], p))) {
     problems.push(`${rel}: lint.jsPlugins must start with the shared baseline entries in order`);
   }
+  if (bnd) {
+    for (const plugin of bnd.jsPlugins) {
+      if (!Array.isArray(actual.jsPlugins) || !actual.jsPlugins.some((candidate) => eq(candidate, plugin))) {
+        problems.push(`${rel}: lint.jsPlugins is missing boundary plugin ${j(plugin)}`);
+      }
+    }
+    for (const [k, v] of Object.entries(bnd.settings)) {
+      if (!isObj(actual.settings) || !eq(actual.settings[k], v)) {
+        problems.push(`${rel}: lint.settings[${j(k)}] must match generated boundary settings`);
+      }
+    }
+  }
   if (actual.ignorePatterns !== undefined) {
     checkPatterns(rel, "lint.ignorePatterns", actual.ignorePatterns, true, problems);
   }
   checkLintRules(rel, actual.rules, exp.rules, problems);
-  checkLintOverrides(rel, actual.overrides, exp, policy === true ? undefined : policy.allowOverrides, problems);
+  checkLintOverrides(rel, actual.overrides, exp, bnd, policy === true ? undefined : policy.allowOverrides, problems);
 }
 
 export { checkLint, checkPatterns, checkSection, isObj, normPattern };

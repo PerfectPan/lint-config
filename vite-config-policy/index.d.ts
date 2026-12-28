@@ -1,3 +1,4 @@
+import type { BoundaryOptions } from "../boundaries/index.js";
 import type { ShadcnOptions, TailwindOptions } from "../vite-plus.js";
 
 /** A narrow, justified waiver allowing an extra lint override entry to weaken or replace specific rules. */
@@ -12,6 +13,7 @@ export interface AllowedLintOverride {
 export interface ViteConfigLintPolicy {
   tailwind?: false | TailwindOptions;
   shadcn?: false | ShadcnOptions;
+  boundaries?: false | BoundaryOptions;
   allowOverrides?: AllowedLintOverride[];
 }
 

@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ADDITIONAL_DEPENDENCY_NODES } from "./dependency-nodes.js";
 import { policiesOfPackage } from "./policies.js";
 import { buildRuleOverrides, dependencyOverride } from "./rules.js";
-import { buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "./scopes.js";
+import { TEST_FILES, buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "./scopes.js";
 
 // Resolve optional peers from the consumer root first (needed under workspace links where this package sits outside
 // the consumer's node_modules), then fall back to this package's module graph for pnpm peer-resolved installs.
@@ -20,7 +20,25 @@ function resolvePlugin(manifestRoot, specifier) {
   }
 }
 
-function tsconfigProjects(manifest) {
+function normalizeOptions(options) {
+  if (options !== null && typeof options === "object" && "manifest" in options && "package" in options) {
+    return { manifest: options.manifest, targetPkg: options.package };
+  }
+  return { manifest: options, targetPkg: undefined };
+}
+
+function tsconfigProjects(manifest, targetPkg) {
+  if (targetPkg !== undefined) {
+    const pkg = manifest.packages[targetPkg];
+    if (pkg !== undefined) {
+      const abs = join(manifest.root, pkgDir(pkg.folder), "tsconfig.json");
+      if (existsSync(abs)) {
+        return [abs];
+      }
+    }
+    const rootAbs = join(manifest.root, "tsconfig.json");
+    return existsSync(rootAbs) ? [rootAbs] : [];
+  }
   const existing = Object.values(manifest.packages)
     .map((pkg) => joinPosix(pkgDir(pkg.folder), "tsconfig.json"))
     .filter((relPath) => existsSync(join(manifest.root, relPath)));
@@ -30,13 +48,58 @@ function tsconfigProjects(manifest) {
   return existsSync(join(manifest.root, "tsconfig.json")) ? ["tsconfig.json"] : [];
 }
 
-/** Generate `jsPlugins`, `settings` and `overrides` for `defineLint({ boundaries: manifest })`. */
-export function boundaryLint(manifest) {
+function undeclaredPackageOverrides(manifest, targetPkg) {
+  return [
+    {
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [...TEST_FILES, "src/**/*.d.ts"],
+      rules: {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            selector: "Program",
+            message: `[undeclared-source] package ${targetPkg} is not declared in ${manifest.manifestPath}`
+          }
+        ]
+      }
+    },
+    {
+      files: ["src/**/*.{d.ts,js,jsx,mjs,cjs,mts,cts}"],
+      excludeFiles: TEST_FILES,
+      rules: {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            selector: "Program",
+            message:
+              "[source-file] only .ts/.tsx sources belong under src/; declaration and JavaScript files hide imports"
+          }
+        ]
+      }
+    }
+  ];
+}
+
+/** Generate `jsPlugins`, `settings` and `overrides` for `defineLint({ boundaries })`. */
+export function boundaryLint(options) {
+  const { manifest, targetPkg } = normalizeOptions(options);
   const scopes = buildScopes(manifest);
   const packageNames = Object.keys(manifest.packages);
   const entryFiles = entryFilesOf(manifest);
-  const policies = packageNames.flatMap((pkgName) => policiesOfPackage(manifest, scopes, pkgName));
-  const projects = tsconfigProjects(manifest);
+  const projects = tsconfigProjects(manifest, targetPkg);
+  const overrides =
+    targetPkg !== undefined && !Object.hasOwn(manifest.packages, targetPkg)
+      ? undeclaredPackageOverrides(manifest, targetPkg)
+      : (() => {
+          const policies =
+            targetPkg !== undefined
+              ? policiesOfPackage(manifest, scopes, targetPkg)
+              : packageNames.flatMap((pkgName) => policiesOfPackage(manifest, scopes, pkgName));
+          return [
+            dependencyOverride(manifest, scopes, policies, targetPkg),
+            ...buildRuleOverrides(manifest, scopes, targetPkg)
+          ];
+        })();
 
   return {
     jsPlugins: [
@@ -58,7 +121,7 @@ export function boundaryLint(manifest) {
         }
       }
     },
-    overrides: [dependencyOverride(manifest, scopes, policies), ...buildRuleOverrides(manifest, scopes)]
+    overrides
   };
 }
 
@@ -66,8 +129,8 @@ export function boundaryLint(manifest) {
  * Returns the parts of the generated boundary rules (`jsPlugins`, `settings`, `overrides`) that a resolved lint
  * config lacks or places before another override.
  */
-export function missingBoundaryRules(lintConfig, manifest) {
-  const expected = boundaryLint(manifest);
+export function missingBoundaryRules(lintConfig, options) {
+  const expected = boundaryLint(options);
   const has = (own, items) =>
     items.every((item) => own?.some((candidate) => isDeepStrictEqual(candidate, item)) === true);
   const settings = Object.fromEntries(

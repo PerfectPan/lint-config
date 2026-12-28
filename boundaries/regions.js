@@ -104,7 +104,10 @@ function specializeDoubleStar(glob, scopes) {
       continue;
     }
     const dir = scope.pattern;
-    if (matchesGlob(representative(`${dir}/**`), glob) && matchesGlob(`${dir}/__probe__.tsx`, glob)) {
+    if (
+      matchesGlob(representative(`${dir}/**`), glob) &&
+      matchesGlob(representative(`${dir}/**`).replace(/\.ts$/, ".tsx"), glob)
+    ) {
       continue;
     }
     const dirSegs = dir.split("/");
@@ -133,20 +136,27 @@ function specializeDoubleStar(glob, scopes) {
 }
 
 function specializeWildcardSegments(glob, scopes) {
+  const out = new Set();
   const probeScope = scopeOf(scopes, representative(glob));
   if (isActiveScope(probeScope)) {
-    return [glob];
+    out.add(glob);
   }
   const hasTrailingGlobstar = glob.endsWith("/**");
   const baseGlob = hasTrailingGlobstar ? glob.slice(0, -3) : glob;
   const globSegs = baseGlob.split("/");
-  const out = new Set();
   for (const scope of scopes) {
     if (!isActiveScope(scope) || scope.file === true) {
       continue;
     }
     const dirSegs = scope.pattern.split("/");
     if (globSegs.length < dirSegs.length) {
+      if (
+        hasTrailingGlobstar &&
+        globSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]) || matchesGlob(dirSegs[i], seg))
+      ) {
+        const merged = globSegs.map((seg, i) => (seg.includes("*") ? dirSegs[i] : seg));
+        out.add(`${[...merged, ...dirSegs.slice(globSegs.length)].join("/")}/**`);
+      }
       continue;
     }
     if (dirSegs.every((seg, i) => matchesGlob(seg, globSegs[i]) || matchesGlob(globSegs[i], seg))) {
@@ -168,19 +178,27 @@ function specializeGlob(glob, scopes) {
   return [glob];
 }
 
-export function ruleRegions(manifest, scopes) {
+export function ruleRegions(manifest, scopes, targetPkg) {
+  const pkgEntries =
+    targetPkg === undefined
+      ? Object.values(manifest.packages)
+      : manifest.packages[targetPkg] === undefined
+        ? []
+        : [manifest.packages[targetPkg]];
+  const ownScopes = targetPkg === undefined ? scopes : scopes.filter((scope) => scope.packageKey === targetPkg);
   const locatedGlobs = [
     ...Object.values(manifest.pinned ?? {}).flat(),
+    ...(manifest.dynamicImportExcept ?? []),
     ...(manifest.importNames ?? []).flatMap((rule) => scopeGlobs(rule.in)),
     ...(manifest.syntax ?? []).flatMap((rule) => scopeGlobs(rule.in)),
     ...(manifest.globals ?? []).flatMap((rule) => scopeGlobs(rule.in))
-  ].flatMap((glob) => expandBraces(glob).flatMap((expanded) => specializeGlob(expanded, scopes)));
-  const activeScopes = scopes.filter((scope) => scope.layer !== "absent");
+  ].flatMap((glob) => expandBraces(glob).flatMap((expanded) => specializeGlob(expanded, ownScopes)));
+  const activeScopes = ownScopes.filter((scope) => scope.layer !== "absent");
   const regions = new Set([
-    ...Object.values(manifest.packages).map((pkg) => `${pkgSrc(pkg.folder)}/**`),
-    ...Object.values(manifest.packages).flatMap((pkg) => (pkg.entries ?? []).map((entry) => entryFileOf(pkg, entry))),
+    ...pkgEntries.map((pkg) => `${pkgSrc(pkg.folder)}/**`),
+    ...pkgEntries.flatMap((pkg) => (pkg.entries ?? []).map((entry) => entryFileOf(pkg, entry))),
     ...activeScopes.map((scope) => (scope.file === true ? scope.pattern : `${scope.pattern}/**`)),
     ...locatedGlobs
   ]);
-  return [...regions].toSorted(compareRegions(scopes));
+  return [...regions].toSorted(compareRegions(ownScopes));
 }

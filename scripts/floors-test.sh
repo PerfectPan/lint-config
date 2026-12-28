@@ -165,6 +165,7 @@ check_vite_config_policy_floor() {
 
     const result = await checkViteConfigPolicy({
       root: process.cwd(),
+      ignoreDirs: ["boundaries"],
       configs: {
         "vite.config.ts": {
           fmt: true,
@@ -183,6 +184,32 @@ check_vite_config_policy_floor() {
   '
 }
 expect_pass "vite-config-policy: validates test/floors/vite.config.ts at the vite-plus floor" check_vite_config_policy_floor
+
+# boundaries floor: the shared boundaries opt-in check loads against the pinned eslint,
+# eslint-plugin-boundaries, eslint-import-resolver-typescript and oxlint-plugin-eslint floors.
+expect_pass "boundaries: clean application import at the floors" sh -c 'cd boundaries && ../node_modules/.bin/vp lint src/orders/application/use-case.ts'
+expect_fail "boundaries: domain cannot import application at the floors" "[layer]" sh -c 'cd boundaries && ../node_modules/.bin/vp lint src/orders/domain/bad.ts'
+check_boundaries_vite_config_policy_floor() {
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { join } from "node:path";
+    import { checkViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
+    import { manifest } from "./boundaries/manifest.ts";
+
+    const result = await checkViteConfigPolicy({
+      root: join(process.cwd(), "boundaries"),
+      configs: {
+        "vite.config.ts": {
+          fmt: true,
+          lint: { boundaries: manifest }
+        }
+      }
+    });
+    assert.deepEqual(result.configs, ["vite.config.ts"]);
+    assert.deepEqual(result.problems, []);
+  '
+}
+expect_pass "vite-config-policy: validates boundaries config at the floors" check_boundaries_vite_config_policy_floor
 
 if ((failures > 0)); then
   printf '\n%d check(s) failed\n' "$failures"

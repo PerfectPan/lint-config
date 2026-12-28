@@ -406,10 +406,21 @@ the manifest schema and tag table.
 - **Plugin resolution from consumer root first:** under workspace links (`workspace:*`), this package's real path sits
   outside the consumer's `node_modules`, so plugin resolution tries `createRequire(join(manifest.root, "package.json"))`
   first and falls back to `createRequire(import.meta.url)` for pnpm peer-resolved installs.
-- **Model resolutions:** `hidden` lives on `LayerRule` (forbidden even as types); agent-kit provider packages use
-  `PackageRule.areas` for per-service files rather than a new context kind; `source-file` rejects `.d.ts`/`.js`/`.jsx`/
-  `.mjs`/`.cjs`/`.mts`/`.cts` under `src/` while keeping `.ts`/`.tsx` checked; `createCaseRunner` disables
-  `typeAware`/`typeCheck` in its temporary copy because boundary rules inspect syntax and resolved modules, not types.
+- **Model resolutions:** `hidden` lives on `LayerRule` and accepts whole packages or `<package>/<subpath>` entries
+  (forbidden even as types); `WorkspaceAccess` accepts `{ package: "*" | PackageName, subpaths?, kind? }` grants so
+  pure layers can split value and type-only access per package or subpath; `LayerRule.imports` accepts `"area:<name>"`
+  for package-level shared areas; `ContextRule.entry` accepts a custom facade filename or `false` (no facade);
+  `LayerRule.kindGated: false` skips `[context-kind]` for layers omitted by a kind; `dynamicImportExcept` exempts
+  declared loader files from `[dynamic-import]`; `{ manifest, package }` projects one workspace manifest into
+  package-relative overrides (and `createCaseRunner({ perPackage: true })` runs inside each package); agent-kit
+  provider packages use `PackageRule.areas` for per-service files rather than a new context kind; `source-file` rejects
+  `.d.ts`/`.js`/`.jsx`/`.mjs`/`.cjs`/`.mts`/`.cts` under `src/` while keeping `.ts`/`.tsx` checked;
+  `createCaseRunner` disables `typeAware`/`typeCheck` in its temporary copy because boundary rules inspect syntax and
+  resolved modules, not types.
+- **`vite-config-policy` with `boundaries`:** when `policy.boundaries` is set, `checkLint` checks `bnd.jsPlugins`
+  presence, exact `bnd.settings` values, and that `bnd.overrides` sit at the tail of `lint.overrides`, while running
+  `checkExtraOverride` only on the middle local overrides so `boundaries`'s `no-restricted-imports` never collides
+  with `shadcn`'s protected rule.
 
 ## Renovate presets
 

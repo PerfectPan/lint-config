@@ -27,6 +27,8 @@ export interface BoundaryManifest {
   readonly kinds: Readonly<Record<ContextKind, readonly LayerName[]>>;
   /** Exact specifiers allowed only in files matching the given repository-relative globs. */
   readonly pinned?: Readonly<Record<Specifier, readonly Glob[]>>;
+  /** Repository-relative globs exempted from `[dynamic-import]`. */
+  readonly dynamicImportExcept?: readonly Glob[];
   /** Named-import allowlists enforced per scope. */
   readonly importNames?: readonly ImportNameRule[];
   /** esquery selectors refused per scope. */
@@ -66,25 +68,43 @@ export interface ContextRule {
   readonly kind: ContextKind;
   /** Path under `<folder>/src/`; defaults to the context name. `"."` places the context at the package `src/` root. */
   readonly directory?: string;
-  /** Same-package contexts this context may import through their `public.ts`. */
+  /**
+   * Facade file relative to the context directory (defaults to `"public.ts"` for non-root contexts).
+   * `false` means the context has no facade file; declared importers may import its active layers directly.
+   */
+  readonly entry?: string | false;
+  /** Same-package contexts this context may import through their facade (or active layers when `entry: false`). */
   readonly dependsOn: readonly (ContextName | { readonly context: ContextName; readonly kind: "type" })[];
 }
+
+export interface WorkspaceGrant {
+  /** Target workspace package name, or `"*"` for all declared dependencies not in `hidden`. */
+  readonly package: "*" | (PackageName & {});
+  /** Allowed subpaths (e.g. `["result"]` or `["."]`); defaults to all subpaths granted by `PackageRule.dependsOn`. */
+  readonly subpaths?: readonly Subpath[];
+  /** `"type"` permits type-only imports; defaults to `"value"`. */
+  readonly kind?: "value" | "type";
+}
+
+export type WorkspaceAccess = "any" | "types" | "none" | readonly (PackageName | WorkspaceGrant)[];
 
 export interface LayerRule {
   /** Path below the context directory (e.g. `"domain"`, `"domain/<concept>/adapters"` with `*`, `"*"`, or `"."`). */
   readonly path: string;
-  /** Same-context layers this layer may import. */
-  readonly imports: readonly LayerName[];
+  /** Same-context layers or same-package `area:<name>` targets this layer may import. */
+  readonly imports: readonly (`area:${AreaName}` | (LayerName & {}))[];
   /** `true` uses the package `external` list; an array narrows it; `false` forbids npm imports. */
   readonly external: boolean | readonly Specifier[];
   /** How this layer may import declared workspace dependencies. */
-  readonly workspace: "any" | "types" | "none" | readonly PackageName[];
-  /** Workspace packages this layer may not import at all, not even as types. */
-  readonly hidden?: readonly PackageName[];
-  /** How this layer may import `dependsOn` contexts' `public.ts`. */
+  readonly workspace: WorkspaceAccess;
+  /** Workspace packages (or `<package>/<subpath>` entries) this layer may not import at all, not even as types. */
+  readonly hidden?: readonly Specifier[];
+  /** How this layer may import `dependsOn` contexts' facade (or active layers when `entry: false`). */
   readonly upstream: "value" | "type";
   /** Whether Node built-ins (`node:*` and core modules, including `import("node:*")` types) are allowed. */
   readonly nodeBuiltins: boolean;
+  /** When `false`, omitting this layer from a kind does not report `[context-kind]`. Defaults to `true`. */
+  readonly kindGated?: boolean;
 }
 
 export interface AreaRule {
@@ -95,7 +115,7 @@ export interface AreaRule {
   /** `true` uses the package `external` list; an array narrows it; `false` forbids npm imports. */
   readonly external: boolean | readonly Specifier[];
   /** How this area may import declared workspace dependencies. */
-  readonly workspace: "any" | "types" | "none" | readonly PackageName[];
+  readonly workspace: WorkspaceAccess;
   /** Whether Node built-ins are allowed. */
   readonly nodeBuiltins: boolean;
   /** Exact relative import specifiers permitted per package-relative file (e.g. shell bindings). */
@@ -150,17 +170,22 @@ export interface BoundaryLint {
   readonly overrides: NonNullable<OxlintConfig["overrides"]>;
 }
 
-/** Generates the `jsPlugins`, `settings` and `overrides` used by `defineLint({ boundaries: manifest })`. */
-export declare function boundaryLint(manifest: BoundaryManifest): BoundaryLint;
+/** Options to generate boundary overrides for one package in a per-package lint setup. */
+export interface PackageBoundaryOptions {
+  readonly manifest: BoundaryManifest;
+  readonly package: PackageName;
+}
+
+export type BoundaryOptions = BoundaryManifest | PackageBoundaryOptions;
+
+/** Generates the `jsPlugins`, `settings` and `overrides` used by `defineLint({ boundaries })`. */
+export declare function boundaryLint(options: BoundaryOptions): BoundaryLint;
 
 /**
  * Returns the parts of the generated boundary config (`jsPlugins`, `settings`, `overrides`) missing from or
  * overridden after the expected positions in `lintConfig`.
  */
-export declare function missingBoundaryRules(
-  lintConfig: OxlintConfig | undefined,
-  manifest: BoundaryManifest
-): string[];
+export declare function missingBoundaryRules(lintConfig: OxlintConfig | undefined, options: BoundaryOptions): string[];
 
 /**
  * Checks the manifest against the repository on disk: workspace packages, `package.json` dependencies vs
@@ -199,8 +224,10 @@ export interface CaseRunnerOptions {
   readonly root: string;
   /** Optional hook run after copying tracked files and linking `node_modules`, before running lint batches. */
   readonly prepare?: (copy: string) => void | Promise<void>;
-  /** Config file relative to `root` wrapped to disable type-aware linting. Defaults to `"vite.config.ts"`. */
+  /** Config file relative to `root` (or each package directory when `perPackage: true`). Defaults to `"vite.config.ts"`. */
   readonly configFile?: string;
+  /** Run `vp lint` inside each case's package directory instead of once at the repository root. */
+  readonly perPackage?: boolean;
 }
 
 export interface CaseRunner {

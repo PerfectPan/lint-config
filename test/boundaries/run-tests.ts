@@ -14,6 +14,7 @@ import {
 import { defineLint } from "@perfectpan/lint-config/vite-plus";
 
 import { manifest } from "./manifest.ts";
+import { testModelExtensions } from "./model-extensions.ts";
 import { cases } from "./test/lint-cases.ts";
 import viteConfig from "./vite.config.ts";
 
@@ -93,7 +94,11 @@ function testMissingBoundaryRules(): void {
         selectors: ["DebuggerStatement"],
         in: {
           layers: ["application"],
-          except: ["packages/*/src/orders/application/exempt-star/**", "packages/app/src/orders/*/exempt-sub/**"]
+          except: [
+            "packages/*/src/orders/application/exempt-star/**",
+            "packages/app/src/orders/*/exempt-sub/**",
+            "packages/app/src/orders/domain/order/**"
+          ]
         }
       }
     ]
@@ -114,10 +119,28 @@ function testMissingBoundaryRules(): void {
     false,
     "trailing /** must not be swallowed into a directory segment"
   );
+  assert.ok(
+    crossPkgRegions.includes("packages/app/src/orders/domain/order/adapters/**"),
+    "parent glob ending in /** should specialize into nested wildcard child scope"
+  );
   const exemptStarOverride = crossPkgGenerated.overrides.find((ov) =>
     ov.files.includes("packages/app/src/orders/application/exempt-star/**")
   );
-  assert.equal(exemptStarOverride?.rules?.["import/no-nodejs-modules"], "error");
+  assert.ok(exemptStarOverride !== undefined);
+  assert.ok(exemptStarOverride.rules !== undefined);
+  assert.equal(exemptStarOverride.rules["import/no-nodejs-modules"], "error");
+  const exemptStarSyntax = exemptStarOverride.rules["eslint-js/no-restricted-syntax"] as readonly unknown[] | undefined;
+  assert.equal(
+    exemptStarSyntax
+      ?.slice(1)
+      .some((entry) => (entry as { message?: string }).message?.includes("[cross-pkg-test]") === true),
+    false,
+    "exempt-star override should drop [cross-pkg-test]"
+  );
+  assert.ok(
+    crossPkgRegions.includes("packages/app/src/orders/application/exempt-sub/**"),
+    "orders/*/exempt-sub/** should specialize onto orders/application/exempt-sub/**"
+  );
 
   const withoutBoundaries = defineLint({ boundaries: false });
   assert.equal("settings" in withoutBoundaries, false);
@@ -338,6 +361,7 @@ async function main(): Promise<void> {
     runner.close();
   }
 
+  await testModelExtensions(manifest.root);
   await testRunnerErrorPaths();
 }
 

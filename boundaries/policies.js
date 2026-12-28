@@ -1,9 +1,16 @@
-import { contextType, isRootContext, joinPosix, normalizeExports, normalizeSubpath, pkgDir } from "./scopes.js";
+import { contextPublicTargets, isRootContext, joinPosix, normalizeExports, pkgDir } from "./scopes.js";
+import {
+  allowedWorkspacePolicies,
+  complementEntities,
+  externalEntity,
+  modulesOfDep,
+  scopeHiddenRestrictions,
+  scopeWorkspaceRestrictions,
+  subpathEntity,
+  subpathsOfDep
+} from "./workspace-policies.js";
 
 const NODE_BUILTINS = [{ module: { origin: "core" } }, { module: { origin: "external", source: "node:*" } }];
-const externalEntity = (module = {}) => ({ module: { origin: "external", ...module } });
-const subpathEntity = (pkgName, subpath) =>
-  externalEntity({ source: pkgName, internalPath: subpath === "." ? null : subpath });
 
 function entityForType(scopes, pkgName, type) {
   const scope = scopes.find((candidate) => candidate.type === type);
@@ -25,25 +32,6 @@ function depFromEntity(baseEntity, dir, dep) {
     return baseEntity;
   }
   return { ...baseEntity, file: { ...baseEntity.file, path: dep.from.map((glob) => joinPosix(dir, glob)) } };
-}
-
-function subpathsOfDep(manifest, dep) {
-  if (dep.subpaths !== undefined) {
-    return dep.subpaths.map(normalizeSubpath);
-  }
-  const normalized = normalizeExports(manifest.packages[dep.package]?.exports);
-  return normalized === undefined ? undefined : Object.keys(normalized);
-}
-
-function modulesOfDep(manifest, dep) {
-  const subpaths = subpathsOfDep(manifest, dep);
-  if (subpaths === undefined) {
-    return [
-      externalEntity({ source: dep.package, internalPath: null }),
-      externalEntity({ source: dep.package, internalPath: "**" })
-    ];
-  }
-  return subpaths.map((subpath) => subpathEntity(dep.package, subpath));
 }
 
 function upstreamNamesOf(ctxRule) {
@@ -96,50 +84,6 @@ function forbiddenPolicies(manifestPath, packageNames, pkgName, fromAny) {
   ];
 }
 
-function allowedWorkspacePolicies(manifest, pkgRule, dir, scope, from) {
-  if (scope.workspace === "none") {
-    return [];
-  }
-  const policies = [];
-  for (const dep of pkgRule.dependsOn) {
-    if (scope.hidden.includes(dep.package)) {
-      continue;
-    }
-    if (Array.isArray(scope.workspace) && !scope.workspace.includes(dep.package)) {
-      continue;
-    }
-    const scopedFrom = depFromEntity(from, dir, dep);
-    const targetExports = normalizeExports(manifest.packages[dep.package]?.exports);
-    const subpaths = subpathsOfDep(manifest, dep);
-    if (subpaths === undefined) {
-      const typeOnly = dep.kind === "type" || scope.workspace === "types";
-      policies.push({
-        from: scopedFrom,
-        allow: {
-          to: [
-            externalEntity({ source: dep.package, internalPath: null }),
-            externalEntity({ source: dep.package, internalPath: "**" })
-          ],
-          ...(typeOnly ? { dependency: { kind: "type" } } : {})
-        }
-      });
-      continue;
-    }
-    for (const subpath of subpaths) {
-      const exportKind = targetExports?.[subpath] ?? "value";
-      const typeOnly = dep.kind === "type" || exportKind === "type" || scope.workspace === "types";
-      policies.push({
-        from: scopedFrom,
-        allow: {
-          to: subpathEntity(dep.package, subpath),
-          ...(typeOnly ? { dependency: { kind: "type" } } : {})
-        }
-      });
-    }
-  }
-  return policies;
-}
-
 function allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope) {
   const dir = pkgDir(pkgRule.folder);
   const from = entityForType(scopes, pkgName, scope.type);
@@ -171,11 +115,15 @@ function allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope) {
   if (scope.context !== undefined) {
     const ctxRule = pkgRule.contexts[scope.context];
     for (const dep of upstreamEntriesOf(ctxRule)) {
+      const targets = contextPublicTargets(manifest, pkgName, pkgRule, dep.context);
+      if (targets.length === 0) {
+        continue;
+      }
       const typeOnly = dep.kind === "type" || scope.upstream === "type";
       policies.push({
         from,
         allow: {
-          to: localEntityForType(scopes, pkgName, contextType(pkgName, dep.context, "public")),
+          to: targets.map((target) => localEntityForType(scopes, pkgName, target)),
           ...(typeOnly ? { dependency: { kind: "type" } } : {})
         }
       });
@@ -184,11 +132,11 @@ function allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope) {
   if (externals.length > 0) {
     policies.push({ from, allow: { to: externalEntity(), dependency: { source: externals } } });
   }
-  policies.push(...allowedWorkspacePolicies(manifest, pkgRule, dir, scope, from));
+  policies.push(...allowedWorkspacePolicies(manifest, pkgRule, dir, scope, from, depFromEntity));
   return policies;
 }
 
-function restrictedContextPolicies(scopes, pkgName, pkgRule, scope) {
+function restrictedContextPolicies(manifest, scopes, pkgName, pkgRule, scope) {
   if (scope.context === undefined || scope.layer === "absent") {
     return [];
   }
@@ -198,7 +146,11 @@ function restrictedContextPolicies(scopes, pkgName, pkgRule, scope) {
   const policies = [];
   const undeclared = Object.entries(pkgRule.contexts)
     .filter(([other, otherRule]) => other !== scope.context && !isRootContext(otherRule) && !declaredNames.has(other))
-    .map(([other]) => localEntityForType(scopes, pkgName, contextType(pkgName, other, "public")));
+    .flatMap(([other]) =>
+      contextPublicTargets(manifest, pkgName, pkgRule, other).map((target) =>
+        localEntityForType(scopes, pkgName, target)
+      )
+    );
   if (undeclared.length > 0) {
     policies.push({
       from,
@@ -208,14 +160,17 @@ function restrictedContextPolicies(scopes, pkgName, pkgRule, scope) {
   }
   for (const dep of upstreamEntriesOf(ctxRule)) {
     if (dep.kind === "type" || scope.upstream === "type") {
-      policies.push({
-        from,
-        disallow: {
-          to: localEntityForType(scopes, pkgName, contextType(pkgName, dep.context, "public")),
-          dependency: { kind: "value" }
-        },
-        message: `[types-only] {{dependency.source}}: ${scope.type} may only use type imports from ${dep.context}`
-      });
+      const targets = contextPublicTargets(manifest, pkgName, pkgRule, dep.context);
+      if (targets.length > 0) {
+        policies.push({
+          from,
+          disallow: {
+            to: targets.map((target) => localEntityForType(scopes, pkgName, target)),
+            dependency: { kind: "value" }
+          },
+          message: `[types-only] {{dependency.source}}: ${scope.type} may only use type imports from ${dep.context}`
+        });
+      }
     }
   }
   return policies;
@@ -251,93 +206,6 @@ function packageTypesOnlyPolicies(manifest, pkgName, pkgRule, dir, fromAny) {
   return policies;
 }
 
-function scopeWorkspaceRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir) {
-  const policies = [];
-  for (const scope of pkgScopes) {
-    const from = entityForType(scopes, pkgName, scope.type);
-    if (scope.workspace === "types") {
-      for (const dep of pkgRule.dependsOn) {
-        policies.push({
-          from: depFromEntity(from, dir, dep),
-          disallow: { to: modulesOfDep(manifest, dep), dependency: { kind: "value" } },
-          message: `[types-only] {{dependency.source}}: ${scope.type} may only use type imports from {{to.module.source}}`
-        });
-      }
-    } else if (scope.workspace === "none" || Array.isArray(scope.workspace)) {
-      for (const dep of pkgRule.dependsOn) {
-        if (Array.isArray(scope.workspace) && scope.workspace.includes(dep.package)) {
-          continue;
-        }
-        policies.push({
-          from: depFromEntity(from, dir, dep),
-          disallow: { to: modulesOfDep(manifest, dep) },
-          message: `[layer] {{dependency.source}}: ${scope.type} may not import {{to.module.source}}`
-        });
-      }
-    }
-  }
-  return policies;
-}
-
-function scopeHiddenRestrictions(scopes, pkgName, pkgRule, pkgScopes, dir) {
-  const policies = [];
-  for (const scope of pkgScopes) {
-    if (scope.hidden.length === 0) {
-      continue;
-    }
-    const from = entityForType(scopes, pkgName, scope.type);
-    for (const dep of pkgRule.dependsOn) {
-      if (!scope.hidden.includes(dep.package)) {
-        continue;
-      }
-      policies.push({
-        from: depFromEntity(from, dir, dep),
-        disallow: { to: externalEntity({ source: dep.package }) },
-        message: `[layer] {{dependency.source}}: ${scope.type} may not import {{to.module.source}}, not even its types`
-      });
-    }
-  }
-  return policies;
-}
-
-/**
- * Builds picomatch patterns matching every internalPath outside `keys` (including nested paths such as
- * `internal/core.js` and `util/deep.js`, and prefix-only segments when only `a/b` is exported).
- */
-function nonExportedPatterns(keys) {
-  const root = { exact: false, children: new Map() };
-  for (const key of keys) {
-    let node = root;
-    for (const seg of key.split("/")) {
-      let next = node.children.get(seg);
-      if (next === undefined) {
-        next = { exact: false, children: new Map() };
-        node.children.set(seg, next);
-      }
-      node = next;
-    }
-    node.exact = true;
-  }
-  const out = [];
-  const walk = (node, prefix) => {
-    const names = [...node.children.keys()];
-    if (prefix !== "" && !node.exact) {
-      out.push(prefix.slice(0, -1));
-    }
-    if (names.length === 0) {
-      out.push(`${prefix}*`, `${prefix}*/**`);
-      return;
-    }
-    const negated = `!(${names.join("|")})`;
-    out.push(`${prefix}${negated}`, `${prefix}${negated}/**`);
-    for (const [name, child] of node.children) {
-      walk(child, `${prefix}${name}/`);
-    }
-  };
-  walk(root, "");
-  return out;
-}
-
 function deepImportPolicies(manifest, pkgRule, fromAny) {
   const declaredTargets = new Set(pkgRule.dependsOn.map((dep) => dep.package));
   const policies = [];
@@ -357,28 +225,12 @@ function deepImportPolicies(manifest, pkgRule, fromAny) {
       continue;
     }
     const keys = Object.keys(normalized);
-    const nonRoot = keys.filter((key) => key !== ".");
     const label = keys.map((key) => (key === "." ? targetName : `${targetName}/${key}`)).join(", ");
-    if (!keys.includes(".")) {
-      policies.push({
-        from: fromAny,
-        disallow: { to: externalEntity({ source: targetName, internalPath: null }) },
-        message: `[deep-import] {{dependency.source}}: import a declared entry (${label})`
-      });
-    }
-    if (nonRoot.length === 0) {
-      policies.push({
-        from: fromAny,
-        disallow: { to: externalEntity({ source: targetName, internalPath: "**" }) },
-        message: `[deep-import] {{dependency.source}}: import a declared entry (${label})`
-      });
-    } else {
-      policies.push({
-        from: fromAny,
-        disallow: { to: externalEntity({ source: targetName, internalPath: nonExportedPatterns(nonRoot) }) },
-        message: `[deep-import] {{dependency.source}}: import a declared entry (${label})`
-      });
-    }
+    policies.push({
+      from: fromAny,
+      disallow: { to: complementEntities(targetName, keys) },
+      message: `[deep-import] {{dependency.source}}: import a declared entry (${label})`
+    });
   }
   return policies;
 }
@@ -399,13 +251,13 @@ export function policiesOfPackage(manifest, scopes, pkgName) {
   return [
     ...forbiddenPolicies(manifest.manifestPath, packageNames, pkgName, fromAny),
     ...pkgScopes.flatMap((scope) => allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope)),
-    ...pkgScopes.flatMap((scope) => restrictedContextPolicies(scopes, pkgName, pkgRule, scope)),
+    ...pkgScopes.flatMap((scope) => restrictedContextPolicies(manifest, scopes, pkgName, pkgRule, scope)),
     ...packageTypesOnlyPolicies(manifest, pkgName, pkgRule, dir, fromAny),
-    ...scopeWorkspaceRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir),
+    ...scopeWorkspaceRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir, entityForType, depFromEntity),
     ...deepImportPolicies(manifest, pkgRule, fromAny),
     // Hidden runs after types-only, workspace and deep-import restrictions so a hidden dep always reports [layer]
     // while an undeclared package still falls back to [package-dependency].
-    ...scopeHiddenRestrictions(scopes, pkgName, pkgRule, pkgScopes, dir),
+    ...scopeHiddenRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir, entityForType, depFromEntity),
     {
       from: fromAny,
       disallow: {

@@ -38,13 +38,56 @@ export function isRootContext(rule) {
   return rule.directory === ".";
 }
 
+export function hasContextFacade(rule) {
+  return !isRootContext(rule) && rule.entry !== false;
+}
+
+export function contextFacadeFile(rule) {
+  return typeof rule.entry === "string" ? rule.entry : "public.ts";
+}
+
 export function contextDirectory(pkgRule, contextName, rule) {
   const directory = rule.directory ?? contextName;
   return directory === "." ? pkgSrc(pkgRule.folder) : joinPosix(pkgSrc(pkgRule.folder), directory);
 }
 
+export function normalizeHiddenEntry(packages, specifier) {
+  if (Object.hasOwn(packages, specifier)) {
+    return { package: specifier, subpath: undefined };
+  }
+  const base = specifier.startsWith("@")
+    ? specifier.split("/").slice(0, 2).join("/")
+    : (specifier.split("/")[0] ?? specifier);
+  if (specifier.length > base.length && specifier.startsWith(`${base}/`)) {
+    return { package: base, subpath: normalizeSubpath(specifier.slice(base.length + 1)) };
+  }
+  return { package: base, subpath: undefined };
+}
+
+export function normalizeWorkspaceGrant(entry) {
+  if (typeof entry === "string") {
+    return { package: entry, subpaths: undefined, kind: "value" };
+  }
+  return {
+    package: entry.package,
+    subpaths: entry.subpaths?.map(normalizeSubpath),
+    kind: entry.kind ?? "value"
+  };
+}
+
 export const elementType = (pkgName, name) => `${pkgName}:${name}`;
 export const contextType = (pkgName, contextName, layer) => `${pkgName}:${contextName}:${layer}`;
+
+export function contextPublicTargets(manifest, pkgName, pkgRule, ctxName) {
+  const ctxRule = pkgRule.contexts[ctxName];
+  if (ctxRule === undefined) {
+    return [];
+  }
+  if (!hasContextFacade(ctxRule)) {
+    return (manifest.kinds[ctxRule.kind] ?? []).map((layer) => contextType(pkgName, ctxName, layer));
+  }
+  return [contextType(pkgName, ctxName, "public")];
+}
 
 export const TEST_FILES = ["**/*.{test,spec}.*"];
 
@@ -122,10 +165,10 @@ function rootContextLayerTypes(manifest, pkgName, pkgRule) {
   });
 }
 
-function nonRootContextPublicTypes(pkgName, pkgRule) {
+function nonRootContextPublicTypes(manifest, pkgName, pkgRule) {
   return Object.entries(pkgRule.contexts)
     .filter(([, ctxRule]) => !isRootContext(ctxRule))
-    .map(([ctxName]) => contextType(pkgName, ctxName, "public"));
+    .flatMap(([ctxName]) => contextPublicTargets(manifest, pkgName, pkgRule, ctxName));
 }
 
 function resolveAreaImports(manifest, pkgName, pkgRule, areaRule) {
@@ -134,14 +177,7 @@ function resolveAreaImports(manifest, pkgName, pkgRule, areaRule) {
       return [elementType(pkgName, target)];
     }
     const ctxName = target.slice("context:".length);
-    const ctxRule = pkgRule.contexts[ctxName];
-    if (ctxRule === undefined) {
-      return [];
-    }
-    if (isRootContext(ctxRule)) {
-      return (manifest.kinds[ctxRule.kind] ?? []).map((layer) => contextType(pkgName, ctxName, layer));
-    }
-    return [contextType(pkgName, ctxName, "public")];
+    return contextPublicTargets(manifest, pkgName, pkgRule, ctxName);
   });
 }
 
@@ -155,7 +191,10 @@ function buildContextScopes(manifest, pkgName, pkgRule, orderedLayers) {
     // Absent layer scopes come first so a forbidden layer directory inside an extension area (at any depth)
     // matches [context-kind] instead of the enclosing `*` layer.
     const absentScopes = orderedLayers
-      .filter(([name, rule]) => !kindLayers.includes(name) && !rule.path.includes("*") && rule.path !== ".")
+      .filter(
+        ([name, rule]) =>
+          !kindLayers.includes(name) && rule.kindGated !== false && !rule.path.includes("*") && rule.path !== "."
+      )
       .map(([name, rule]) => ({
         packageKey: pkgName,
         type: contextType(pkgName, ctxName, name),
@@ -172,13 +211,12 @@ function buildContextScopes(manifest, pkgName, pkgRule, orderedLayers) {
         nodeBuiltins: false
       }));
 
-    const publicScope = isRootContext(ctxRule)
-      ? []
-      : [
+    const publicScope = hasContextFacade(ctxRule)
+      ? [
           {
             packageKey: pkgName,
             type: contextType(pkgName, ctxName, "public"),
-            pattern: `${contextRoot}/public.ts`,
+            pattern: `${contextRoot}/${contextFacadeFile(ctxRule)}`,
             file: true,
             context: ctxName,
             contextKind: ctxRule.kind,
@@ -190,7 +228,8 @@ function buildContextScopes(manifest, pkgName, pkgRule, orderedLayers) {
             upstream: "value",
             nodeBuiltins: false
           }
-        ];
+        ]
+      : [];
 
     const layerScopes = activeLayers.map(([name, rule]) => ({
       packageKey: pkgName,
@@ -200,9 +239,13 @@ function buildContextScopes(manifest, pkgName, pkgRule, orderedLayers) {
       context: ctxName,
       contextKind: ctxRule.kind,
       layer: name,
-      imports: rule.imports
-        .filter((target) => kindLayers.includes(target))
-        .map((target) => contextType(pkgName, ctxName, target)),
+      imports: rule.imports.flatMap((target) => {
+        if (target.startsWith("area:")) {
+          const areaName = target.slice("area:".length);
+          return Object.hasOwn(pkgRule.areas ?? {}, areaName) ? [elementType(pkgName, areaName)] : [];
+        }
+        return kindLayers.includes(target) ? [contextType(pkgName, ctxName, target)] : [];
+      }),
       external: rule.external,
       workspace: rule.workspace,
       hidden: rule.hidden ?? [],
@@ -219,7 +262,7 @@ function buildPackageScopes(manifest, pkgName, pkgRule, orderedLayers) {
   const entryMap = new Map((pkgRule.entries ?? []).map((entry) => [entryFileOf(pkgRule, entry), entry]));
   const contextScopes = buildContextScopes(manifest, pkgName, pkgRule, orderedLayers);
   const rootLayers = rootContextLayerTypes(manifest, pkgName, pkgRule);
-  const publicTypes = nonRootContextPublicTypes(pkgName, pkgRule);
+  const publicTypes = nonRootContextPublicTypes(manifest, pkgName, pkgRule);
   const entryAreaRule = pkgRule.areas?.entry;
   const hasContexts = Object.keys(pkgRule.contexts).length > 0;
   const hasSrcArea = pkgRule.areas?.src !== undefined;

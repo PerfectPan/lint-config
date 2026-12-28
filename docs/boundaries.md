@@ -30,7 +30,9 @@ interface BoundaryManifest {
   packages: Record<PackageName, PackageRule>;
   layers: Record<LayerName, LayerRule>;           // the layer table; no shared default
   kinds: Record<ContextKind, readonly LayerName[]>;
+  /** Exact specifiers allowed only in files matching the given repository-relative globs. */
   pinned?: Record<Specifier, readonly Glob[]>;    // specifier allowed only in these files
+  dynamicImportExcept?: readonly Glob[];          // repository-relative globs exempted from [dynamic-import]
   importNames?: readonly ImportNameRule[];        // named-import allowlists per scope
   syntax?: readonly SyntaxRule[];                 // esquery selectors refused per scope
   globals?: readonly GlobalsRule[];               // globals refused per scope
@@ -56,24 +58,33 @@ interface Dependency {
 interface ContextRule {
   kind: ContextKind;                              // "business" | "technical" | "extension" | repo-defined
   directory?: string;                             // under src/ (nested paths like "integrations/feed" allowed); "." = root context
+  entry?: string | false;                         // facade file (default "public.ts"); false = no facade
   dependsOn: readonly (ContextName | { context: ContextName; kind: "type" })[];
 }
 
+interface WorkspaceGrant {
+  package: "*" | PackageName;
+  subpaths?: readonly Subpath[];
+  kind?: "value" | "type";
+}
+type WorkspaceAccess = "any" | "types" | "none" | readonly (PackageName | WorkspaceGrant)[];
+
 interface LayerRule {
   path: string;                                   // below the context: "domain", "domain/*/adapters", "*", "."
-  imports: readonly LayerName[];                  // same-context layers
+  imports: readonly (`area:${AreaName}` | LayerName)[]; // same-context layers or same-package areas
   external: boolean | readonly Specifier[];       // package allowlist, or a narrower list
-  workspace: "any" | "types" | "none" | readonly PackageName[];
-  hidden?: readonly PackageName[];                // packages this layer may not import at all, not even types
-  upstream: "value" | "type";                     // how it may import dependsOn contexts' public.ts
+  workspace: WorkspaceAccess;
+  hidden?: readonly Specifier[];                  // packages or <package>/<subpath> hidden even as types
+  upstream: "value" | "type";                     // how it may import dependsOn contexts' facade / layers
   nodeBuiltins: boolean;
+  kindGated?: boolean;                            // false omits [context-kind] when a kind omits this layer
 }
 
 interface AreaRule {
   path: string;                                   // package-relative dir or file glob
   imports: readonly (AreaName | `context:${ContextName}`)[];
   external: boolean | readonly Specifier[];
-  workspace: "any" | "types" | "none" | readonly PackageName[];
+  workspace: WorkspaceAccess;
   nodeBuiltins: boolean;
   localImports?: Record<File, readonly string[]>; // exact relative specifiers per file (agent-kit shells)
 }
@@ -122,7 +133,9 @@ globs of all scopes, sorted from least to most specific, and each region exclude
 (the rivus approach). `defineLint` places the boundary overrides last; a repository that needs to adjust a generated
 rule changes the manifest, not a later override.
 
-The check always runs from the repository root, in one `vp lint`. agent-kit's per-package runs move to the root.
+The check supports both repository-root `vp lint` (`boundaries: manifest`) and per-package `vp lint`
+(`boundaries: { manifest, package }`), projecting the same workspace manifest into package-relative overrides for
+repositories such as agent-kit.
 
 ## Dependencies
 
@@ -136,11 +149,12 @@ extensions and no `paths` aliases) but out of scope.
 `@perfectpan/lint-config/boundaries` also exports, without depending on a test framework:
 
 - `allowed`, `rejects`, `fresh`: the case constructors both repositories already share.
-- `createCaseRunner({ root, prepare, configFile })`: copies the tracked files to a temporary directory (falling back
-  to a directory walk outside Git), links `node_modules`, disables type-aware linting in the copy, runs
-  `vp lint --format json` in batches of non-conflicting cases and returns `{ case, reported, passed, diagnostics }`
-  per case, with `close()` removing the temporary directory. `Case.pkg` is the repository-relative package folder
-  (e.g. `"packages/gateway"` or `"."`). `prepare(copy)` lets a repository add fixture packages to its manifest.
+- `createCaseRunner({ root, prepare, configFile, perPackage })`: copies the tracked files to a temporary directory
+  (falling back to a directory walk outside Git), links `node_modules`, disables type-aware linting in the copy, runs
+  `vp lint --format json` in batches of non-conflicting cases (either at the root or per package when
+  `perPackage: true`) and returns `{ case, reported, passed, diagnostics }` per case, with `close()` removing the
+  temporary directory. `Case.pkg` is the repository-relative package folder (e.g. `"packages/gateway"` or `"."`).
+  `prepare(copy)` lets a repository add fixture packages to its manifest.
 - `checkManifest(manifest)`: workspace packages vs `packages`, `package.json` dependencies vs `dependsOn`/`external`,
   acyclic package and context graphs, declared entries and `public.ts` exist, every source file is covered.
 
@@ -184,9 +198,21 @@ The API is frozen only when all three repositories fit it, so the work lands as 
 
 ## Resolved decisions
 
-- **`hidden?: readonly PackageName[]` is a `LayerRule` field:** packages a layer may not import at all, not even as
-  types. Hidden restrictions run after `types-only`, `workspace` and `deep-import` restrictions for packages in
-  `dependsOn`, so a violation always reports `[layer]` (while undeclared packages still report `[package-dependency]`).
+- **`hidden?: readonly Specifier[]` is a `LayerRule` field:** accepts whole package names or `<package>/<subpath>`
+  entries that a layer may not import at all, not even as types. Hidden restrictions run after `types-only`, `workspace`
+  and `deep-import` restrictions for packages in `dependsOn`, so a violation always reports `[layer]` (while
+  undeclared packages still report `[package-dependency]`).
+- **Fine-grained `WorkspaceAccess`, `area:<name>`, `entry`, `kindGated` and `dynamicImportExcept`:**
+  `LayerRule.workspace` and `AreaRule.workspace` accept `{ package: "*" | PackageName, subpaths?, kind? }` grants so
+  repositories can express mixed value/type subpath grants (e.g. rivus-agent `@rivus/utils` in pure layers and
+  agent-kit `kernel-and-types`). `LayerRule.imports` accepts `"area:<name>"` for package-level shared areas.
+  `ContextRule.entry` supports custom facade filenames (`"index.ts"`) or `false` (no facade). `LayerRule.kindGated:
+  false` lets a layer directory appear inside contexts whose kind omits that layer without reporting `[context-kind]`.
+  `BoundaryManifest.dynamicImportExcept` exempts declared module-loader files from `[dynamic-import]`.
+- **Per-package projection (`{ manifest, package }`):** `boundaryLint`, `missingBoundaryRules`, `defineLint({
+  boundaries })`, `vite-config-policy`, and `createCaseRunner({ perPackage: true })` support repositories that run
+  `vp lint` per package while keeping one workspace-wide manifest. Undeclared packages fail closed with
+  `[undeclared-source]`.
 - **agent-kit provider packages are modeled as areas, not a new context kind:** each provider declares its per-service
   files (for example `src/facts.ts`, `src/hooks.ts`, `src/usage.ts`) under `PackageRule.areas`, with `entries`
   listing the externally importable service files.
