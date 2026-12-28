@@ -1,7 +1,7 @@
 // Runs the shared Knip configuration over the fixture projects and asserts the mode differences
 // explicitly: a test-only file stays alive in the ordinary run and reports in production, public
 // entry exports stay quiet by default and report under the strict configuration, and the computed
-// dynamic import stays unmodeled in both. Run from test/quality.
+// dynamic import stays unmodeled in both. Run from test/fixtures/quality.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 

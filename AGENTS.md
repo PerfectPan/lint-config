@@ -25,7 +25,7 @@ Renovate run without a tag bump.
 
 ```bash
 pnpm install
-pnpm test                                  # scripts/self-test.sh against test/consumer
+pnpm test                                  # scripts/self-test.sh against test/fixtures/consumer
 ./scripts/check-pr-title.sh "feat(oxlint): enable suspicious category"
 ```
 

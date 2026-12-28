@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@perfectpan/lint-config": "file:../..",
+    "@perfectpan/lint-config": "file:../../..",
     "eslint": "10.0.0",
     "eslint-import-resolver-typescript": "4.4.5",
     "eslint-plugin-better-tailwindcss": "4.10.0",

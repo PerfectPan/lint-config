@@ -208,7 +208,7 @@ Each of these produces manifest data or runs as a repository test; none needs a 
 
 The API is frozen only when all three repositories fit it, so the work lands as one release:
 
-1. Implement `/boundaries` in this repository with `test/boundaries` cases for each tag and each context kind.
+1. Implement `/boundaries` in this repository with `test/boundaries` cases (against `test/fixtures/boundaries`) for each tag and each context kind.
 2. Open draft adoption PRs in rivus-agent, agent-kit and rss-summary that install this branch's commit. For rivus and
    agent-kit, the existing cases (about 183 and 368) must report the same tags, and `vp lint --format json` over the
    unchanged tree must report the same diagnostics as before. rss-summary ports its cases to the shared runner.

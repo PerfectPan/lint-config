@@ -1,0 +1,5 @@
+{
+  "extends": "@perfectpan/lint-config/tsconfig/bundler.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["vite.config.ts", "manifest.ts", "../../boundaries/run-tests.ts", "../../boundaries/suites/*.ts"]
+}

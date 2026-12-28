@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@perfectpan/lint-config':
-        specifier: file:../..
-        version: file:../..(6dca64c139875b97fb26e0a30269bedd)
+        specifier: file:../../..
+        version: file:../../..(6dca64c139875b97fb26e0a30269bedd)
       eslint:
         specifier: 10.0.0
         version: 10.0.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -797,8 +797,8 @@ packages:
     resolution: {integrity: sha512-titLmukUt/h8ho7Svlf0xSBjoy2ccZKrXjpXpZCj+v6V4CJccC2KyP45BLSCMx8YIpifMyiDyUptM4+5sruKbQ==}
     engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
-  '@perfectpan/lint-config@file:../..':
-    resolution: {directory: ../.., type: directory}
+  '@perfectpan/lint-config@file:../../..':
+    resolution: {directory: ../../.., type: directory}
     peerDependencies:
       eslint: '>=10.0.0'
       eslint-import-resolver-typescript: '>=4.4.5'
@@ -2609,7 +2609,7 @@ snapshots:
 
   '@oxlint/plugins@1.68.0': {}
 
-  '@perfectpan/lint-config@file:../..(6dca64c139875b97fb26e0a30269bedd)':
+  '@perfectpan/lint-config@file:../../..(6dca64c139875b97fb26e0a30269bedd)':
     optionalDependencies:
       eslint: 10.0.0(jiti@2.7.0)(supports-color@7.2.0)
       eslint-import-resolver-typescript: 4.4.5(eslint@10.0.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)

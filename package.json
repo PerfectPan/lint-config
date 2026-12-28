@@ -63,7 +63,7 @@
   ],
   "scripts": {
     "test": "./scripts/self-test.sh",
-    "test:floors": "pnpm -C test/floors install --no-frozen-lockfile && ./scripts/floors-test.sh"
+    "test:floors": "pnpm -C test/fixtures/floors install --no-frozen-lockfile && ./scripts/floors-test.sh"
   },
   "peerDependencies": {
     "eslint": ">=10.0.0",

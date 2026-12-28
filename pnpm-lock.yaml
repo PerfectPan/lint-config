@@ -203,11 +203,11 @@ importers:
         specifier: '>=0.2.4'
         version: 1.0.0(@types/node@24.19.2)(@vitest/ui@5.0.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
-  test/boundaries:
+  test/fixtures/boundaries:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: workspace:*
-        version: link:../..
+        version: link:../../..
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -239,11 +239,11 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(@types/node@24.19.2)(@vitest/ui@5.0.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
-  test/consumer:
+  test/fixtures/consumer:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: workspace:*
-        version: link:../..
+        version: link:../../..
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -269,11 +269,11 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(@types/node@24.19.2)(@vitest/ui@5.0.1)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
-  test/quality:
+  test/fixtures/quality:
     devDependencies:
       '@perfectpan/lint-config':
         specifier: workspace:*
-        version: link:../..
+        version: link:../../..
       jscpd:
         specifier: 5.4.2
         version: 5.4.2

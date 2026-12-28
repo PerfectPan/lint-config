@@ -42,7 +42,7 @@ limit raises `max` locally and lowers it step by step; see
 
 ## Usage
 
-The self-test in `test/consumer` exercises each setup below.
+The self-test in `test/fixtures/consumer` exercises each setup below.
 
 ### vite-plus
 
@@ -306,11 +306,11 @@ pnpm install
 pnpm test
 ```
 
-`pnpm test` runs `scripts/self-test.sh` against the fixture project in `test/consumer`. Each negative case must fail
+`pnpm test` runs `scripts/self-test.sh` against the fixture project in `test/fixtures/consumer`. Each negative case must fail
 with a specific diagnostic and each clean source must pass, so a config that stops applying fails the test; the
 script lists the cases.
 
-`pnpm test:floors` installs the fixture in `test/floors`, where every peer dependency is pinned to the lowest version in
+`pnpm test:floors` installs the fixture in `test/fixtures/floors`, where every peer dependency is pinned to the lowest version in
 package.json's peerDependencies, and runs the same kind of smoke checks against it. This keeps the floors proven:
 CI lints, formats and type-checks sample files with exactly those versions on every run.
 

@@ -66,7 +66,7 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   20 leaves room for a function with a `switch`, a few guards and a loop or two. The rule is off in test files through
   the same override as those three rules: a test lists its cases one after another and narrows a result before
   each assertion, and those branches are what makes a scenario explicit. The floor, oxlint 1.79.0, supports `variant`;
-  `test/floors` proves the rule there with the same fixtures as the current release.
+  `test/fixtures/floors` proves the rule there with the same fixtures as the current release.
 
   A function with complexity over 20 is refactored first: one that branches more than that usually holds a second
   function, such as a validation, a mapping or an early return, that belongs at module scope where it can be read and
@@ -183,10 +183,10 @@ each repository and are left to it. `bundler.json` sets `noEmit` and `allowImpor
 not `tsc`, produces the output; a library that emits declarations overrides both.
 
 The floors in package.json's peerDependencies are the lowest versions the shared configs are proven to work with:
-`test/floors` pins them and CI installs that fixture and lints sample files with it on every run, so a floor that
+`test/fixtures/floors` pins them and CI installs that fixture and lints sample files with it on every run, so a floor that
 stops working fails before a consumer hits it. The fixture's smoke also compares its pins against the root
 peerDependencies, so raising a floor without re-pinning the fixture fails instead of leaving the floor unproven. The
-fixture install runs `--no-frozen-lockfile`: pnpm's frozen check rejects a lockfile whose `file:../..` link points at
+fixture install runs `--no-frozen-lockfile`: pnpm's frozen check rejects a lockfile whose `file:../../..` link points at
 an ancestor workspace regardless of freshness, and the exact pins in the fixture's package.json plus the
 pinned-version audit make a re-resolve safe. The typescript floor is 6.0.2, not 6.0.0, because npm has no stable
 6.0.0 or 6.0.1 release — only `6.0.0-beta`, `6.0.0-dev.*` and `6.0.1-rc` prereleases.

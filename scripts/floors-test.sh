@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs the floors fixture in test/floors against the shared configs.
+# Runs the floors fixture in test/fixtures/floors against the shared configs.
 # Every dependency there is pinned to the lowest version in package.json's peerDependencies, so a floor
 # that stops working (a version gone from npm, a config the old tool cannot load) fails here before a
-# consumer hits it. Install the fixture first: `pnpm test:floors` does it, or `pnpm install` inside test/floors.
+# consumer hits it. Install the fixture first: `pnpm test:floors` does it, or `pnpm install` inside test/fixtures/floors.
 set -euo pipefail
 
-cd "$(dirname "$0")/../test/floors"
+cd "$(dirname "$0")/../test/fixtures/floors"
 bin=./node_modules/.bin
 failures=0
 
@@ -70,7 +70,7 @@ check_floors_match() {
     import { readFileSync } from "node:fs";
     import { minVersion, satisfies } from "semver";
 
-    const { peerDependencies } = JSON.parse(readFileSync("../../package.json", "utf8"));
+    const { peerDependencies } = JSON.parse(readFileSync("../../../package.json", "utf8"));
     const { devDependencies } = JSON.parse(readFileSync("package.json", "utf8"));
 
     const wrong = [];
@@ -83,7 +83,7 @@ check_floors_match() {
       }
       const pin = devDependencies[name];
       if (pin === undefined) {
-        wrong.push(`${name}: root floor ${range} but not pinned in test/floors/package.json`);
+        wrong.push(`${name}: root floor ${range} but not pinned in test/fixtures/floors/package.json`);
       } else if (!satisfies(pin, range)) {
         wrong.push(`${name}: pinned ${pin}, outside the root floor range ${range}`);
       } else if (pin !== floor) {
@@ -98,7 +98,7 @@ check_floors_match() {
 }
 
 if ! node -e 'require("./node_modules/@perfectpan/lint-config/package.json")' 2>/dev/null; then
-  printf 'FAIL  @perfectpan/lint-config is not installed; run `pnpm install` in test/floors first\n'
+  printf 'FAIL  @perfectpan/lint-config is not installed; run `pnpm install` in test/fixtures/floors first\n'
   exit 1
 fi
 expect_pass "fixture: every dependency installed at its pinned floor" check_pinned_versions
@@ -140,7 +140,7 @@ expect_pass "jscpd: consumer ignore clears the scan" "$bin/jscpd" --config node_
 # knip floor: the shared policy loads through the spread import and an unreachable file reports.
 expect_fail "knip: unreachable file reports at the floor" "Unused files" "$bin/knip" -c knip-smoke/knip.js
 
-# vite-config-policy floor: checkViteConfigPolicy loads test/floors/vite.config.ts via the ESM fallback
+# vite-config-policy floor: checkViteConfigPolicy loads test/fixtures/floors/vite.config.ts via the ESM fallback
 # against vite-plus@0.2.4 (which predates resolveConfigFromFile).
 check_vite_config_policy_floor() {
   node --input-type=module -e '
@@ -168,7 +168,7 @@ check_vite_config_policy_floor() {
     assert.deepEqual(result.problems, []);
   '
 }
-expect_pass "vite-config-policy: validates test/floors/vite.config.ts at the vite-plus floor" check_vite_config_policy_floor
+expect_pass "vite-config-policy: validates test/fixtures/floors/vite.config.ts at the vite-plus floor" check_vite_config_policy_floor
 
 # boundaries floor: the shared boundaries opt-in check loads against the pinned eslint,
 # eslint-plugin-boundaries, eslint-import-resolver-typescript and oxlint-plugin-eslint floors.

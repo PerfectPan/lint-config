@@ -10,7 +10,7 @@ import {
   type BoundaryManifest
 } from "@perfectpan/lint-config/boundaries";
 
-import { manifest } from "../manifest.ts";
+import { manifest } from "../../fixtures/boundaries/manifest.ts";
 
 function testOverlapAndDeps(): void {
   // Suffix-prefix overlap specialization for `**/` globs and wildcard segment intersection (`foo-*`).

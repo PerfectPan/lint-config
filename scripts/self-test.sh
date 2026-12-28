@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs the consumer fixture in test/consumer against the shared configs.
+# Runs the consumer fixture in test/fixtures/consumer against the shared configs.
 # Each negative case must fail with a specific diagnostic, so a config that silently
 # stops applying (for example a broken `extends`) cannot pass by accident.
 set -euo pipefail
 
-cd "$(dirname "$0")/../test/consumer"
+cd "$(dirname "$0")/../test/fixtures/consumer"
 bin=./node_modules/.bin
 failures=0
 
@@ -165,7 +165,7 @@ check_lint "vite-plus lint" "$bin/vp" lint
 expect_pass "react override turns off every react rule except no-multi-comp" check_react_override
 expect_pass "removed exports stay unexported" check_removed_exports
 
-# defineLint's tailwind and shadcn checks run only through vite-plus, where test/consumer/vite.config.ts enables them.
+# defineLint's tailwind and shadcn checks run only through vite-plus, where test/fixtures/consumer/vite.config.ts enables them.
 expect_pass "tailwind: theme tokens and allowed arbitrary values" "$bin/vp" lint tailwind/badge.tsx
 expect_fail "tailwind: unknown class" "better-tailwindcss(no-unknown-classes)" "$bin/vp" lint tailwind/invalid/unknown-class.tsx
 expect_fail "tailwind: concatenated class" "better-tailwindcss(no-concatenated-classes)" "$bin/vp" lint tailwind/invalid/concatenated-class.tsx
@@ -193,14 +193,14 @@ for variant in base node bundler; do
 done
 
 expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy)" "$bin/tsc" -p tsc/config-files.json
-expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../doc-translations/doc-translations.test.mjs
-expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, boundaries, and allowOverrides" node --test ../vite-config-policy/vite-config-policy.test.mjs
+expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../../doc-translations/doc-translations.test.mjs
+expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, boundaries, and allowOverrides" node --test ../../vite-config-policy/vite-config-policy.test.mjs
 
 # The boundaries fixture: exercises @perfectpan/lint-config/boundaries (types, generator, checkManifest,
 # missingBoundaryRules and createCaseRunner across every tag and context kind).
 expect_pass "boundaries: tsc fixture config and test script" sh -c 'cd ../boundaries && ./node_modules/.bin/tsc --noEmit -p tsconfig.json'
 expect_pass "boundaries: vp lint clean fixture" sh -c 'cd ../boundaries && ./node_modules/.bin/vp lint'
-expect_pass "boundaries: checkManifest, missingBoundaryRules and createCaseRunner lint cases" node ../boundaries/run-tests.ts
+expect_pass "boundaries: checkManifest, missingBoundaryRules and createCaseRunner lint cases" node ../../boundaries/run-tests.ts
 
 # The quality fixture: the two jscpd profiles and the shared Knip policy, each proven against real scans
 # with consumer-owned roots and ignores. Reports live under the gitignored tmp/ tree and are removed even
@@ -226,11 +226,11 @@ expect_pass "jscpd audit: a normalized scan is not a gate" "$qbin/jscpd" --confi
 expect_pass "jscpd audit: the renamed pair is a distinct kind" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd-audit.json renamed --output "$QUALITY_TMP/audit-renamed"
 expect_pass "jscpd audit: the mixed scan is not a gate" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd-audit.json src ast-similar --output "$QUALITY_TMP/audit-src-ast"
 expect_pass "jscpd audit: the path-free config reads from another working directory" sh -c 'cd src && ../node_modules/.bin/jscpd --config ../node_modules/@perfectpan/lint-config/jscpd-audit.json . --output ../'"$QUALITY_TMP"'/audit-cwd'
-expect_pass "jscpd audit: an isolated config without similarity is written" node no-similarity-config.mjs "$QUALITY_TMP/no-similarity.json"
+expect_pass "jscpd audit: an isolated config without similarity is written" node ../../quality/no-similarity-config.mjs "$QUALITY_TMP/no-similarity.json"
 expect_pass "jscpd audit: the similarity-less config reports nothing" "$qbin/jscpd" --config "$QUALITY_TMP/no-similarity.json" ast-similar --output "$QUALITY_TMP/audit-no-similarity"
-expect_pass "jscpd audit: pair, kind and behaviour assertions" node audit-kinds.mjs "$QUALITY_TMP"
+expect_pass "jscpd audit: pair, kind and behaviour assertions" node ../../quality/audit-kinds.mjs "$QUALITY_TMP"
 
-expect_pass "knip: ordinary vs production vs strict assertions" node knip-modes.mjs
+expect_pass "knip: ordinary vs production vs strict assertions" node ../../quality/knip-modes.mjs
 expect_pass "knip: reachable sources pass" sh -c 'cd knip-clean && ../node_modules/.bin/knip'
 expect_fail "knip: a configuration hint fails under the shared policy" "Configuration hints" sh -c 'cd knip-hints && ../node_modules/.bin/knip'
 expect_pass "published declarations compose: KnipConfig" ../consumer/node_modules/.bin/tsc -p tsc/tsconfig.json

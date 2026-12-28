@@ -12,7 +12,7 @@ import {
   type BoundaryManifest
 } from "@perfectpan/lint-config/boundaries";
 
-import { manifest } from "../manifest.ts";
+import { manifest } from "../../fixtures/boundaries/manifest.ts";
 
 function testGlobstarOrthogonalIntersection(): void {
   const orthoManifest: BoundaryManifest = {
