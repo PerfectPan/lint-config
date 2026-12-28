@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 
+import { boundaryLint } from "./boundaries/generate.js";
 import fmtConfig from "./oxfmt.json" with { type: "json" };
 import lintConfig from "./oxlint.json" with { type: "json" };
 import { shadcnOverrides } from "./shadcn/index.js";
@@ -17,7 +18,7 @@ function resolveJsPlugin(entry) {
 }
 
 // The JSON files are the single source; `$schema` is only meaningful to editors reading the JSON.
-const { $schema: _lintSchema, jsPlugins: rawJsPlugins = [], ...lintRest } = lintConfig;
+const { $schema: _lintSchema, jsPlugins: rawJsPlugins, ...lintRest } = lintConfig;
 const lint = {
   ...lintRest,
   jsPlugins: rawJsPlugins.map(resolveJsPlugin)
@@ -25,10 +26,11 @@ const lint = {
 const { $schema: _fmtSchema, ...fmt } = fmtConfig;
 
 // Merges the repository's config into the shared one: object keys merge key by key, plugins are added, and overrides
-// apply in a fixed order (shared, then the opt-in checks, then the repository's own), because a later override wins and
-// the shared react override turns react/forbid-elements off.
-function defineLint({ tailwind = false, shadcn = false, ...local } = {}) {
-  const { plugins = [], categories, options, rules = {}, jsPlugins = [], overrides = [], ...rest } = local;
+// apply in a fixed order (shared, opt-in front-end checks, the repository's own, then boundaries last so no later
+// override weakens the generated boundary rules).
+function defineLint({ tailwind = false, shadcn = false, boundaries = false, ...local } = {}) {
+  const { plugins = [], categories, options, rules = {}, jsPlugins = [], settings, overrides = [], ...rest } = local;
+  const boundary = boundaries ? boundaryLint(boundaries) : undefined;
   return {
     ...lint,
     ...rest,
@@ -36,12 +38,19 @@ function defineLint({ tailwind = false, shadcn = false, ...local } = {}) {
     categories: { ...lint.categories, ...categories },
     options: { ...lint.options, ...options },
     rules: { ...lint.rules, ...rules },
-    jsPlugins: [...lint.jsPlugins, ...(tailwind ? tailwindPlugins : []), ...(jsPlugins ?? [])],
+    ...(settings || boundary ? { settings: { ...settings, ...boundary?.settings } } : {}),
+    jsPlugins: [
+      ...lint.jsPlugins,
+      ...(tailwind ? tailwindPlugins : []),
+      ...(jsPlugins ?? []),
+      ...(boundary ? boundary.jsPlugins : [])
+    ],
     overrides: [
       ...lint.overrides,
       ...(tailwind ? tailwindOverrides(tailwind) : []),
       ...(shadcn ? shadcnOverrides(shadcn, rules["no-restricted-imports"]) : []),
-      ...overrides
+      ...overrides,
+      ...(boundary ? boundary.overrides : [])
     ]
   };
 }

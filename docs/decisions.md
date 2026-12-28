@@ -364,6 +364,53 @@ in `ui`:
   `no-restricted-imports` options.
 - **`react/no-multi-comp` off in `ui`:** a shadcn/ui file holds a component and its parts.
 
+### Boundaries
+
+`@perfectpan/lint-config/boundaries` generalizes the context-first DDD architecture checks of `rivus-agent`,
+`agent-kit` and `rss-summary` with zero runtime dependencies and four optional peers (`eslint-plugin-boundaries`,
+`eslint-import-resolver-typescript`, `eslint` and `oxlint-plugin-eslint`). See [docs/boundaries.md](boundaries.md) for
+the manifest schema and tag table.
+
+- **Disjoint override regions sorted by scope priority and specificity:** oxlint replaces a rule's options wholesale
+  when overrides overlap, so per-region rules (`no-restricted-imports`, `eslint-js/no-restricted-syntax`,
+  `import/no-nodejs-modules`, `no-restricted-globals`) emit one override per distinct region glob, sorted by reverse
+  `scopeOf` priority first (so a parent scope's sub-region never shadows a nested child scope), then globs before exact
+  files, literal length, and fewer wildcards, with each region excluding every later region. Absent layers get
+  dedicated `[context-kind]` overrides excluded from normal regions so no rule sub-region can shadow them. `defineLint`
+  places boundary overrides last so earlier overrides cannot weaken them; a repository that also enables `shadcn` must
+  account for regions that emit `no-restricted-imports`, because oxlint replaces the earlier `shadcn` override there.
+- **Policy ordering (forbidden defaults -> allows -> targeted restrictions):** `eslint-plugin-boundaries` applies the
+  last matching policy. Forbidden defaults establish fallback tags (`node-builtin`, `external-dependency`,
+  `package-dependency`, `layer`, `relative-escape`, `unresolved`); allowed grants open what each scope permits;
+  restrictions re-disallow specific subsets (`context-dependency`, `types-only`, workspace `layer`, `deep-import` on
+  declared dependencies, `hidden` `layer`, `entry`) so each diagnostic names the exact violated rule. Directory scopes
+  add `file: { isUnknown: true }` when the package registers file scopes in `boundaries/files` (`entries`, `public.ts`,
+  file-level `areas`) so parent directory policies never override file-level scopes. `hidden` runs after `types-only`,
+  `workspace` and `deep-import` so a hidden package in `dependsOn` always reports `[layer]`, even for type or deep
+  imports.
+- **Exact `exports` complement and subpath-aware `pinned`:** `deep-import` computes the exact picomatch complement
+  of a target package's normalized `exports` (including nested and prefix-overlapping subpaths) instead of a single
+  `!(a|b)` glob, which misses multi-segment paths such as `internal/core.js` and `util/deep.js`. `pinned` uses
+  Rust-compatible regexes (no lookahead): when a region allows a more specific subpath (e.g. `@pkg/util`) but not
+  `@pkg`, it blocks `^@pkg$` and the target's other declared exported subpaths explicitly.
+- **Disjoint inline-type dependency nodes and `TSImportType` checks:** `boundaries/dependency-nodes` is restricted to
+  `["require", "dynamic-import"]` while `boundaries/additional-dependency-nodes` splits `import`/`export` into disjoint
+  type-only (including inline `import { type T }` and `export { type T }`) and value (including mixed) selectors plus
+  `TSImportType` and `TSImportEqualsDeclaration`. This prevents double-matching and catches `import("node:x")` type
+  queries that `import/no-nodejs-modules` misses. `pinned` likewise emits `TSImportType` syntax selectors, and
+  `importNames` emits syntax selectors for namespace/default/dynamic/`TSImportType`/`export *` (plus value/require
+  forms when `typeOnly: true`).
+- **Custom tags via `no-restricted-globals` object entries:** oxlint accepts
+  `{ globals: [{ name, message }], checkGlobalObject: true }`, letting each `GlobalsRule` attach its own `[<tag>]`
+  prefix directly in the diagnostic message.
+- **Plugin resolution from consumer root first:** under workspace links (`workspace:*`), this package's real path sits
+  outside the consumer's `node_modules`, so plugin resolution tries `createRequire(join(manifest.root, "package.json"))`
+  first and falls back to `createRequire(import.meta.url)` for pnpm peer-resolved installs.
+- **Model resolutions:** `hidden` lives on `LayerRule` (forbidden even as types); agent-kit provider packages use
+  `PackageRule.areas` for per-service files rather than a new context kind; `source-file` rejects `.d.ts`/`.js`/`.jsx`/
+  `.mjs`/`.cjs`/`.mts`/`.cts` under `src/` while keeping `.ts`/`.tsx` checked; `createCaseRunner` disables
+  `typeAware`/`typeCheck` in its temporary copy because boundary rules inspect syntax and resolved modules, not types.
+
 ## Renovate presets
 
 `renovate/` holds shareable Renovate presets referenced over GitHub (`github>PerfectPan/lint-config//renovate/<name>`)

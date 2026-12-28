@@ -30,9 +30,11 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 | `@perfectpan/lint-config/doc-translations`      | ESM module checking that translated Markdown documents match their sources   |
 | `@perfectpan/lint-config/vite-plus`             | ESM module exporting `lint` and `fmt` (the two JSON files) and `defineLint`  |
 | `@perfectpan/lint-config/vite-config-policy`    | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline |
+| `@perfectpan/lint-config/boundaries`            | ESM module for manifest-driven architecture boundary linting, checks and case runner |
 
 The package has no runtime dependencies. `oxlint`, `oxlint-tsgolint`, `oxfmt`, `typescript`, `vite-plus`,
-`eslint-plugin-better-tailwindcss`, `jscpd` and `knip` are optional peer dependencies; install the ones your setup uses.
+`eslint-plugin-better-tailwindcss`, `eslint-plugin-boundaries`, `eslint-import-resolver-typescript`, `eslint`,
+`oxlint-plugin-eslint`, `jscpd` and `knip` are optional peer dependencies; install the ones your setup uses.
 The oxlint config needs oxlint 1.79 or later (see [File rules](docs/decisions.md#file-rules)).
 
 The oxlint config fails a function with a complexity of more than 20, counting a `switch` as one decision so that a flat
@@ -305,13 +307,22 @@ The preset rules and their reasons are in [docs/decisions.md](docs/decisions.md#
 
 ## Opt-in checks
 
-`defineLint` takes two checks for front ends. Each is off unless its option is given (`false` also turns it off).
+`defineLint` takes three opt-in checks. Each is off unless its option is given (`false` also turns it off).
 
 - `tailwind: { stylesheets, literalValues }` checks Tailwind CSS v4 classes against each stylesheet's theme: unknown,
   conflicting, duplicate, non-canonical and concatenated classes, and literal colours or lengths in arbitrary values
   (`literalValues: false` turns that last rule off). Needs `eslint-plugin-better-tailwindcss` 4.10 or later.
 - `shadcn: { ui, elements }` keeps the listed `elements` and Radix primitives inside the shadcn/ui files in `ui`, and
   lets those files hold several components. Needs no extra dependency.
+- `boundaries: manifest` enforces a manifest-driven architecture boundary layout across packages, contexts, layers,
+  root areas, entries, pinned specifiers, named-import allowlists, syntax rules and globals. Needs
+  `eslint-plugin-boundaries` (>= 7.4.5), `eslint-import-resolver-typescript` (>= 4.4.5), `eslint` (>= 10) and
+  `oxlint-plugin-eslint` (>= 1.94.0). Boundary overrides are appended last so earlier overrides cannot weaken them;
+  derive `manifest.root` from `import.meta.url` so `createCaseRunner` copies resolve against the temp directory.
+
+`@perfectpan/lint-config/boundaries` exports the manifest types, `boundaryLint`, `missingBoundaryRules`,
+`checkManifest`, and the framework-agnostic test helpers (`allowed`, `rejects`, `fresh`, `createCaseRunner`). See
+[docs/boundaries.md](docs/boundaries.md) for the manifest format and tag table.
 
 ```ts
 import { fileURLToPath } from "node:url";
