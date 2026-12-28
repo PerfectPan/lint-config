@@ -157,19 +157,58 @@ function linkNodeModules(root, copy) {
   visit("");
 }
 
-function resolveVpBin(copy, root) {
-  let pkgJsonPath;
+function findPackageJsonFrom(entryPath) {
+  let dir = dirname(entryPath);
+  for (;;) {
+    const candidate = join(dir, "package.json");
+    if (existsSync(candidate)) {
+      const parsed = JSON.parse(readFileSync(candidate, "utf8"));
+      if (parsed.name === "vite-plus") {
+        return { pkgJsonPath: candidate, pkg: parsed };
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) {
+      return undefined;
+    }
+    dir = parent;
+  }
+}
+
+function resolveVpFromBase(base) {
+  const req = createRequire(base);
   try {
-    pkgJsonPath = createRequire(pathToFileURL(join(copy, "package.json")).href).resolve("vite-plus/package.json");
+    const pkgJsonPath = req.resolve("vite-plus/package.json");
+    return { pkgJsonPath, pkg: JSON.parse(readFileSync(pkgJsonPath, "utf8")) };
   } catch {
-    pkgJsonPath = createRequire(pathToFileURL(join(root, "package.json")).href).resolve("vite-plus/package.json");
+    return findPackageJsonFrom(req.resolve("vite-plus"));
   }
-  const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
-  const relBin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.vp;
-  if (typeof relBin !== "string") {
-    throw new Error(`Cannot locate vp binary from ${pkgJsonPath}`);
+}
+
+function resolveVpBin(runCwd, copy, root) {
+  const bases = [
+    pathToFileURL(join(runCwd, "package.json")).href,
+    pathToFileURL(join(copy, "package.json")).href,
+    pathToFileURL(join(root, "package.json")).href,
+    import.meta.url
+  ];
+  let lastError;
+  for (const base of new Set(bases)) {
+    try {
+      const found = resolveVpFromBase(base);
+      if (found === undefined) {
+        continue;
+      }
+      const relBin = typeof found.pkg.bin === "string" ? found.pkg.bin : found.pkg.bin?.vp;
+      if (typeof relBin === "string") {
+        return join(dirname(found.pkgJsonPath), relBin);
+      }
+      lastError = new Error(`Cannot locate vp binary from ${found.pkgJsonPath}`);
+    } catch (error) {
+      lastError = error;
+    }
   }
-  return join(dirname(pkgJsonPath), relBin);
+  throw lastError ?? new Error("Cannot locate vite-plus package");
 }
 
 function wrapConfig(copy, configFile) {
@@ -220,7 +259,7 @@ function parseReport(stdout) {
 function runVpLint(runCwd, copy, root, files, caseNames) {
   let vpBin;
   try {
-    vpBin = resolveVpBin(copy, root);
+    vpBin = resolveVpBin(runCwd, copy, root);
   } catch (error) {
     throw new Error(`vp lint could not start: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error

@@ -108,6 +108,8 @@ export function entryFilesOf(manifest) {
   return Object.values(manifest.packages).flatMap((pkg) => (pkg.entries ?? []).map((entry) => entryFileOf(pkg, entry)));
 }
 
+const literalLength = (pattern) => pattern.replace(/\{[^{}]*\}/g, "").replaceAll("*", "").length;
+
 /** Order layers so nested and concrete paths match before parent paths, wildcard `*` next, and flat `.` last. */
 export function sortedLayers(layers) {
   const rank = (path) => (path === "." ? 2 : path === "*" ? 1 : 0);
@@ -120,7 +122,7 @@ export function sortedLayers(layers) {
     if (segDiff !== 0) {
       return segDiff;
     }
-    const litDiff = right.path.replaceAll("*", "").length - left.path.replaceAll("*", "").length;
+    const litDiff = literalLength(right.path) - literalLength(left.path);
     if (litDiff !== 0) {
       return litDiff;
     }
@@ -129,6 +131,9 @@ export function sortedLayers(layers) {
 }
 
 function areaPatternOf(pkgRule, areaRule) {
+  if (areaRule.path === undefined) {
+    return { file: true, pattern: "" };
+  }
   const file = isFilePattern(areaRule.path);
   const pattern = file
     ? joinPosix(pkgDir(pkgRule.folder), areaRule.path)
@@ -148,7 +153,7 @@ function sortAreaEntries(pkgRule) {
     if (leftCatchAll !== rightCatchAll) {
       return leftCatchAll - rightCatchAll;
     }
-    const litDiff = right.pattern.replaceAll("*", "").length - left.pattern.replaceAll("*", "").length;
+    const litDiff = literalLength(right.pattern) - literalLength(left.pattern);
     if (litDiff !== 0) {
       return litDiff;
     }
@@ -271,7 +276,7 @@ function buildPackageScopes(manifest, pkgName, pkgRule, orderedLayers) {
   const coveredEntryFiles = new Set();
   const areaScopes = areaEntries.flatMap(([areaName, areaRule]) => {
     const { file, pattern } = areaPatternOf(pkgRule, areaRule);
-    if (areaName === "entry" && entryMap.size > 0 && !entryMap.has(pattern)) {
+    if (areaName === "entry" && entryMap.size > 0 && (areaRule.path === undefined || !entryMap.has(pattern))) {
       return [];
     }
     const entryRule = entryMap.get(pattern);

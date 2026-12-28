@@ -11,11 +11,13 @@ import {
 } from "./workspace-policies.js";
 
 const NODE_BUILTINS = [{ module: { origin: "core" } }, { module: { origin: "external", source: "node:*" } }];
+// Extglob matches element types with zero or more `/` segments (e.g. `integrations/feed`) without matching sibling packages.
+const anyPkgElement = (pkgName) => `${pkgName}:?(**/)*`;
 
 function entityForType(scopes, pkgName, type) {
   const scope = scopes.find((candidate) => candidate.type === type);
   if (scope?.file === true) {
-    return { element: { type: `${pkgName}:*` }, file: { categories: type } };
+    return { element: { type: anyPkgElement(pkgName) }, file: { categories: type } };
   }
   // Directory scopes exclude files registered in `boundaries/files` (entries, public.ts, file-level areas) so a
   // parent directory element (such as `areas.src` or a `.` layer) never overrides a file scope's policies.
@@ -63,14 +65,14 @@ function forbiddenPolicies(manifestPath, packageNames, pkgName, fromAny) {
     },
     {
       from: fromAny,
-      disallow: { to: { element: { type: `${pkgName}:*` }, module: { origin: "local" } } },
+      disallow: { to: { element: { type: anyPkgElement(pkgName) }, module: { origin: "local" } } },
       message: "[layer] {{dependency.source}}: {{from.element.type}} may not import {{to.element.type}}"
     },
     {
       from: fromAny,
       disallow: {
         to: [
-          { element: { type: `!${pkgName}:*` }, module: { origin: "local" } },
+          { element: { type: `!${anyPkgElement(pkgName)}` }, module: { origin: "local" } },
           { element: { isUnknown: true }, module: { origin: "local" } }
         ]
       },
@@ -78,7 +80,7 @@ function forbiddenPolicies(manifestPath, packageNames, pkgName, fromAny) {
     },
     {
       from: fromAny,
-      disallow: { to: { element: { isUnknown: true, path: null }, module: { origin: "local" } } },
+      disallow: { to: { file: { path: null }, module: { origin: "local" } } },
       message: "[unresolved] {{dependency.source}}: the import resolver found no file"
     }
   ];
@@ -107,7 +109,7 @@ function allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope) {
     policies.push({
       from: { ...from, file: { ...from.file, path: joinPosix(dir, file) } },
       allow: {
-        to: { element: { type: `${pkgName}:*` }, module: { origin: "local" } },
+        to: { element: { type: anyPkgElement(pkgName) }, module: { origin: "local" } },
         dependency: { source: [...sources] }
       }
     });
@@ -243,28 +245,30 @@ export function policiesOfPackage(manifest, scopes, pkgName) {
   const pkgRule = manifest.packages[pkgName];
   const packageNames = Object.keys(manifest.packages);
   const dir = pkgDir(pkgRule.folder);
-  const fromAny = { element: { type: `${pkgName}:*` } };
+  const fromAny = { element: { type: anyPkgElement(pkgName) } };
   const pkgScopes = scopes.filter(
     (scope) => scope.packageKey === pkgName && scope.layer !== "absent" && !scope.undeclared
   );
+  // Multiple package entries share one `entry` scope type; emit its policy set once.
+  const uniqueScopes = [...new Map(pkgScopes.map((scope) => [scope.type, scope])).values()];
 
   return [
     ...forbiddenPolicies(manifest.manifestPath, packageNames, pkgName, fromAny),
     // Package-level types-only runs before allows so an overlapping `dependsOn` entry with a narrower `from` value
     // grant still permits value imports there; single type-only entries keep `kind: "type"` on their allows.
     ...packageTypesOnlyPolicies(manifest, pkgName, pkgRule, dir, fromAny),
-    ...pkgScopes.flatMap((scope) => allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope)),
-    ...pkgScopes.flatMap((scope) => restrictedContextPolicies(manifest, scopes, pkgName, pkgRule, scope)),
-    ...scopeWorkspaceRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir, entityForType, depFromEntity),
+    ...uniqueScopes.flatMap((scope) => allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope)),
+    ...uniqueScopes.flatMap((scope) => restrictedContextPolicies(manifest, scopes, pkgName, pkgRule, scope)),
+    ...scopeWorkspaceRestrictions(manifest, scopes, pkgName, pkgRule, uniqueScopes, dir, entityForType, depFromEntity),
     ...deepImportPolicies(manifest, pkgRule, fromAny),
     // Hidden runs after types-only, workspace and deep-import restrictions so a hidden dep always reports [layer]
     // while an undeclared package still falls back to [package-dependency].
-    ...scopeHiddenRestrictions(manifest, scopes, pkgName, pkgRule, pkgScopes, dir, entityForType, depFromEntity),
+    ...scopeHiddenRestrictions(manifest, scopes, pkgName, pkgRule, uniqueScopes, dir, entityForType, depFromEntity),
     {
       from: fromAny,
       disallow: {
         to: {
-          element: { type: `${pkgName}:*` },
+          element: { type: anyPkgElement(pkgName) },
           file: { categories: "entry" },
           module: { origin: "local" }
         }

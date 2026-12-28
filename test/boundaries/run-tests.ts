@@ -13,6 +13,7 @@ import {
 } from "@perfectpan/lint-config/boundaries";
 import { defineLint } from "@perfectpan/lint-config/vite-plus";
 
+import { testAdoptionRegressions } from "./adoption-regressions.ts";
 import { manifest } from "./manifest.ts";
 import { testModelExtensions } from "./model-extensions.ts";
 import { testReviewRegressions } from "./review-regressions.ts";
@@ -364,6 +365,7 @@ async function main(): Promise<void> {
   }
 
   await testModelExtensions(manifest.root);
+  await testAdoptionRegressions(manifest.root);
   await testRunnerErrorPaths();
 }
 

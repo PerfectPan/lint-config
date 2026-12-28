@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 
+import { checkPackageDeps } from "./check-deps.js";
 import {
   buildScopes,
   contextDirectory,
@@ -18,13 +19,6 @@ import {
   scopeOf
 } from "./scopes.js";
 import { discoverWorkspacePackages, readJson } from "./workspace-discovery.js";
-
-function packageBaseName(specifier) {
-  if (specifier.startsWith("@")) {
-    return specifier.split("/").slice(0, 2).join("/");
-  }
-  return specifier.split("/")[0] ?? specifier;
-}
 
 function findCycles(nodes, edgesOf) {
   const visited = new Set();
@@ -69,55 +63,6 @@ function walkSourceFiles(absDir, relDir, out) {
   }
 }
 
-function checkPackageDeps(pkgName, pkgRule, pkgJson, manifestPackages, problems) {
-  const isWorkspaceDep = (name, version) =>
-    Object.hasOwn(manifestPackages, name) || (typeof version === "string" && version.startsWith("workspace:"));
-  const runtimeRaw = {
-    ...pkgJson.dependencies,
-    ...pkgJson.peerDependencies,
-    ...pkgJson.optionalDependencies
-  };
-  const allRaw = { ...runtimeRaw, ...pkgJson.devDependencies };
-  const declaredWorkspace = new Set(pkgRule.dependsOn.map((dep) => dep.package));
-  const runtimeWorkspace = new Set(
-    Object.entries(runtimeRaw)
-      .filter(([name, version]) => isWorkspaceDep(name, version))
-      .map(([name]) => name)
-  );
-  const allWorkspace = new Set(
-    Object.entries(allRaw)
-      .filter(([name, version]) => isWorkspaceDep(name, version))
-      .map(([name]) => name)
-  );
-  // Runtime workspace deps must appear in dependsOn; test-only devDependencies stay out of dependsOn while
-  // type-only or bundled devDependencies declared in dependsOn are accepted via allWorkspace.
-  for (const dep of runtimeWorkspace) {
-    if (!declaredWorkspace.has(dep)) {
-      problems.push(`${pkgName}: package.json declares workspace dependency ${dep} missing from dependsOn`);
-    }
-  }
-  for (const dep of declaredWorkspace) {
-    if (!allWorkspace.has(dep)) {
-      problems.push(`${pkgName}: dependsOn declares ${dep} missing from package.json workspace dependencies`);
-    }
-  }
-
-  const runtimeExternal = new Set(Object.keys(runtimeRaw).filter((name) => !allWorkspace.has(name)));
-  const declaredExternalBases = new Set(pkgRule.external.map(packageBaseName));
-  for (const dep of Object.keys(pkgJson.dependencies ?? {})) {
-    if (!allWorkspace.has(dep) && !declaredExternalBases.has(dep)) {
-      problems.push(`${pkgName}: package.json dependency ${dep} is not covered by external`);
-    }
-  }
-  for (const base of declaredExternalBases) {
-    if (!runtimeExternal.has(base)) {
-      problems.push(
-        `${pkgName}: external references ${base} which is not in dependencies/peerDependencies/optionalDependencies`
-      );
-    }
-  }
-}
-
 function pathsOverlap(left, right) {
   const leftSegs = left.split("/");
   const rightSegs = right.split("/");
@@ -148,7 +93,7 @@ function checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, pro
   const claimedPaths = [...activePaths, ...absentPaths].map((lp) => joinPosix("src", lp));
   const conflicting = Object.entries(pkgRule.areas ?? {})
     .filter(([areaName, areaRule]) => {
-      if (areaName === "entry" || isFilePattern(areaRule.path)) {
+      if (areaName === "entry" || areaRule.path === undefined || isFilePattern(areaRule.path)) {
         return false;
       }
       const norm = joinPosix(areaRule.path).replace(/(?:\/\*\*)+$/, "");
@@ -304,6 +249,11 @@ function checkDependsOn(pkgName, pkgRule, manifest, problems) {
 
 function checkAreas(pkgName, pkgRule, manifest, problems) {
   for (const [areaName, areaRule] of Object.entries(pkgRule.areas ?? {})) {
+    if (areaRule.path === undefined || areaRule.path === "") {
+      if (!(areaName === "entry" && (pkgRule.entries?.length ?? 0) > 0)) {
+        problems.push(`${pkgName}: area "${areaName}" requires a path`);
+      }
+    }
     checkWorkspaceAccess(`${pkgName}:${areaName}`, areaRule.workspace, manifest, problems);
     for (const target of areaRule.imports) {
       if (target.startsWith("context:")) {
@@ -361,20 +311,49 @@ function checkPackage(pkgName, pkgRule, manifest, scopes, problems) {
   checkSourceCoverage(pkgName, pkgRule, manifest, scopes, problems);
 }
 
-/**
- * Validates a boundary manifest against the repository on disk: workspace packages vs `packages`, `package.json`
- * dependencies vs `dependsOn`/`external`, acyclic package and context graphs, declared entries and `public.ts`
- * existence, and full coverage of source files under each package's `src/`.
- */
-export function checkManifest(manifest) {
-  const problems = [];
-  checkGlobalRefs(manifest, problems);
-
+function checkWorkspaceMembers(manifest, ignoreFolders, problems) {
+  const matchers = ignoreFolders.map((pattern) => ({
+    pattern,
+    norm: joinPosix(pattern).replace(/(?:\/\*\*)+$/, ""),
+    matched: false
+  }));
   for (const { name, folder } of discoverWorkspacePackages(manifest.root)) {
-    if (!Object.hasOwn(manifest.packages, name)) {
+    const normFolder = pkgDir(folder);
+    let ignored = false;
+    for (const entry of matchers) {
+      if (
+        matchesGlob(normFolder, entry.pattern) ||
+        matchesGlob(normFolder, `${entry.norm}/**`) ||
+        normFolder === entry.norm
+      ) {
+        entry.matched = true;
+        ignored = true;
+      }
+    }
+    if (Object.hasOwn(manifest.packages, name)) {
+      if (ignored) {
+        problems.push(`${name}: declared package folder (${folder}) matches ignoreFolders`);
+      }
+    } else if (!ignored) {
       problems.push(`undeclared workspace package ${name} (${folder})`);
     }
   }
+  for (const entry of matchers) {
+    if (!entry.matched) {
+      problems.push(`checkManifest: ignoreFolders pattern "${entry.pattern}" matched no workspace package`);
+    }
+  }
+}
+
+/**
+ * Validates a boundary manifest against the repository on disk: workspace packages vs `packages`, `package.json`
+ * dependencies vs `dependsOn`/`external`/`bundledExternal`, acyclic package and context graphs, declared entries and
+ * facade existence, and full coverage of source files under each package's `src/`.
+ */
+export function checkManifest(manifest, options = {}) {
+  const problems = [];
+  checkGlobalRefs(manifest, problems);
+  checkWorkspaceMembers(manifest, options.ignoreFolders ?? [], problems);
 
   const scopes = buildScopes(manifest);
   for (const [pkgName, pkgRule] of Object.entries(manifest.packages)) {

@@ -59,6 +59,7 @@
     "vite-plus.d.ts",
     "vite-config-policy",
     "boundaries",
+    "docs",
     "tailwind",
     "shadcn"
   ],

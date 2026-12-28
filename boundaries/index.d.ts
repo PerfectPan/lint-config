@@ -42,6 +42,12 @@ export interface PackageRule {
   readonly folder: string;
   /** Exact npm specifiers allowed in this package (subject to each layer's or area's `external` setting). */
   readonly external: readonly Specifier[];
+  /**
+   * Base npm package names declared in `package.json` `dependencies` solely because this package bundles/inlines
+   * private workspace packages that use them. Satisfies `checkManifest` without granting import access to this
+   * package's own `src/`.
+   */
+  readonly bundledExternal?: readonly PackageName[];
   /** Workspace packages this package may import. */
   readonly dependsOn: readonly Dependency[];
   /** Subpaths other packages may import; `"."` is the root entry. */
@@ -108,8 +114,8 @@ export interface LayerRule {
 }
 
 export interface AreaRule {
-  /** Package-relative directory or file path/glob (e.g. `"src/bootstrap"` or `"src/hooks.ts"`). */
-  readonly path: string;
+  /** Package-relative directory or file path/glob (e.g. `"src/bootstrap"`). Optional only on `areas.entry` when `entries` is non-empty. */
+  readonly path?: string;
   /** Same-package areas or `context:<name>` entries this area may import. */
   readonly imports: readonly (`context:${ContextName}` | (AreaName & {}))[];
   /** `true` uses the package `external` list; an array narrows it; `false` forbids npm imports. */
@@ -187,12 +193,20 @@ export declare function boundaryLint(options: BoundaryOptions): BoundaryLint;
  */
 export declare function missingBoundaryRules(lintConfig: OxlintConfig | undefined, options: BoundaryOptions): string[];
 
+export interface CheckManifestOptions {
+  /** Repository-relative workspace folder globs excluded from the undeclared-workspace check (e.g. `["apps/*", "infra/*"]`). */
+  readonly ignoreFolders?: readonly Glob[];
+}
+
 /**
  * Checks the manifest against the repository on disk: workspace packages, `package.json` dependencies vs
- * `dependsOn`/`external`, acyclic package and context graphs, declared entries and `public.ts` existence, and source
- * file coverage under each package's `src/`.
+ * `dependsOn`/`external`/`bundledExternal`, acyclic package and context graphs, declared entries and facade existence,
+ * and source file coverage under each package's `src/`.
  */
-export declare function checkManifest(manifest: BoundaryManifest): { problems: string[] };
+export declare function checkManifest(
+  manifest: BoundaryManifest,
+  options?: CheckManifestOptions
+): { problems: string[] };
 
 export interface Case {
   readonly name: string;

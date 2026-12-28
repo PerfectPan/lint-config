@@ -74,6 +74,7 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   `max` in its own `rules` to its highest reported complexity and lowers it as functions are refactored, until it is
   back at 20 ([Raising a limit](overrides.md#raising-a-limit-for-existing-code)). The shared rule stays on: turning it
   off for one repository would remove the ceiling from every other one.
+
 - **`promise/valid-params` is off:** it counts the arguments of any method named `then`, `catch` or `finally` without
   type information, so it reports APIs that only share the name, such as zod/mini's `z.catch(schema, fallback)`.
   TypeScript already rejects a wrong argument count on a real Promise method (TS2554), and oxlint's rule page notes
@@ -421,6 +422,18 @@ the manifest schema and tag table.
   presence, exact `bnd.settings` values, and that `bnd.overrides` sit at the tail of `lint.overrides`, while running
   `checkExtraOverride` only on the middle local overrides so `boundaries`'s `no-restricted-imports` never collides
   with `shadcn`'s protected rule.
+- **Adoption fixes (`bundledExternal`, `ignoreFolders`, private `devDependencies`, slash keys, `[unresolved]`):**
+  `PackageRule.bundledExternal` declares base npm deps carried in `package.json#dependencies` solely for inlined
+  private workspaces (validated against `dependencies` and another workspace's `external`, never granting `src/`
+  import access); `checkManifest(manifest, { ignoreFolders })` excludes non-library workspace folders (e.g. `apps/*`,
+  `infra/*`) while rejecting declared matches and unused patterns; `"private": true` packages may back `external`
+  with `devDependencies` (matching `dependsOn`); `AreaRule.path` is optional on `areas.entry` when `entries` is set;
+  `policies.js` matches package elements with `${pkgName}:?(**/)*` so context/area keys containing `/` work and uses
+  `file: { path: null }` for `[unresolved]` so local escapes report `[relative-escape]`; `regions.js` and `scopes.js`
+  expand braces and strip brace groups from literal lengths so brace-expanded layer paths cannot outrank concrete
+  subpaths; `cases.js` resolves `vite-plus` from `runCwd`, `copy`, `root`, and `import.meta.url` for monorepos where
+  `vite-plus` is not installed at the workspace root; `package.json#files` includes `docs` so `docs/boundaries.md`
+  ships with the package.
 
 ## Renovate presets
 

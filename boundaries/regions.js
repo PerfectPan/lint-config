@@ -5,7 +5,7 @@ import { entryFileOf, pkgSrc, scopeOf } from "./scopes.js";
 const isExactFile = (pattern) => !/[*?[\]{}]/.test(pattern);
 const wildcardCount = (pattern) => (pattern.match(/[*?[\]{}]/g) ?? []).length;
 
-function expandBraces(pattern) {
+export function expandBraces(pattern) {
   const open = pattern.indexOf("{");
   if (open < 0) {
     return [pattern];
@@ -116,21 +116,23 @@ function specializeWildcardSegments(glob, scopes) {
     if (!isActiveScope(scope) || scope.file === true) {
       continue;
     }
-    const dirSegs = scope.pattern.split("/");
-    if (globSegs.length < dirSegs.length) {
-      if (
-        hasTrailingGlobstar &&
-        globSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]) || matchesGlob(dirSegs[i], seg))
-      ) {
-        const merged = globSegs.map((seg, i) => intersectSegment(seg, dirSegs[i]));
-        out.add(`${[...merged, ...dirSegs.slice(globSegs.length)].join("/")}/**`);
+    for (const dir of expandBraces(scope.pattern)) {
+      const dirSegs = dir.split("/");
+      if (globSegs.length < dirSegs.length) {
+        if (
+          hasTrailingGlobstar &&
+          globSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]) || matchesGlob(dirSegs[i], seg))
+        ) {
+          const merged = globSegs.map((seg, i) => intersectSegment(seg, dirSegs[i]));
+          out.add(`${[...merged, ...dirSegs.slice(globSegs.length)].join("/")}/**`);
+        }
+        continue;
       }
-      continue;
-    }
-    if (dirSegs.every((seg, i) => matchesGlob(seg, globSegs[i]) || matchesGlob(globSegs[i], seg))) {
-      const merged = dirSegs.map((seg, i) => intersectSegment(seg, globSegs[i]));
-      const joined = [...merged, ...globSegs.slice(dirSegs.length)].join("/");
-      out.add(hasTrailingGlobstar ? `${joined}/**` : joined);
+      if (dirSegs.every((seg, i) => matchesGlob(seg, globSegs[i]) || matchesGlob(globSegs[i], seg))) {
+        const merged = dirSegs.map((seg, i) => intersectSegment(seg, globSegs[i]));
+        const joined = [...merged, ...globSegs.slice(dirSegs.length)].join("/");
+        out.add(hasTrailingGlobstar ? `${joined}/**` : joined);
+      }
     }
   }
   return [...out];
@@ -179,33 +181,34 @@ function specializeDoubleStar(glob, scopes) {
     if (!isActiveScope(scope) || scope.file === true) {
       continue;
     }
-    const dir = scope.pattern;
-    const dirSegs = dir.split("/");
-    const coversWholeDir =
-      matchesGlob(representative(`${dir}/**`), glob) &&
-      matchesGlob(representative(`${dir}/**`).replace(/\.ts$/, ".tsx"), glob);
-    for (const [prefix, tail] of splits) {
-      addOverlapSpecializations(out, prefix, tail, dirSegs, scopes);
-      if (coversWholeDir) {
-        continue;
-      }
-      const underPrefix =
-        prefix === "" ||
-        dir.startsWith(prefix) ||
-        `${dir}/`.startsWith(prefix) ||
-        (prefix.includes("*") && matchesGlob(`${dir}/__probe__`, `${prefix}**`));
-      if (underPrefix) {
-        out.add(`${dir}/**/${tail}`);
-        continue;
-      }
-      // Handle concrete prefix crossing a wildcard scope segment (e.g. `domain/order/**/exempt/**` vs `domain/*/adapters`).
-      const prefixSegs = prefix.replace(/\/$/, "").split("/");
-      if (
-        dir.includes("*") &&
-        prefixSegs.length < dirSegs.length &&
-        prefixSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]))
-      ) {
-        out.add(`${[...prefixSegs, ...dirSegs.slice(prefixSegs.length)].join("/")}/**/${tail}`);
+    for (const dir of expandBraces(scope.pattern)) {
+      const dirSegs = dir.split("/");
+      const coversWholeDir =
+        matchesGlob(representative(`${dir}/**`), glob) &&
+        matchesGlob(representative(`${dir}/**`).replace(/\.ts$/, ".tsx"), glob);
+      for (const [prefix, tail] of splits) {
+        addOverlapSpecializations(out, prefix, tail, dirSegs, scopes);
+        if (coversWholeDir) {
+          continue;
+        }
+        const underPrefix =
+          prefix === "" ||
+          dir.startsWith(prefix) ||
+          `${dir}/`.startsWith(prefix) ||
+          (prefix.includes("*") && matchesGlob(`${dir}/__probe__`, `${prefix}**`));
+        if (underPrefix) {
+          out.add(`${dir}/**/${tail}`);
+          continue;
+        }
+        // Handle concrete prefix crossing a wildcard scope segment (e.g. `domain/order/**/exempt/**` vs `domain/*/adapters`).
+        const prefixSegs = prefix.replace(/\/$/, "").split("/");
+        if (
+          dir.includes("*") &&
+          prefixSegs.length < dirSegs.length &&
+          prefixSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]))
+        ) {
+          out.add(`${[...prefixSegs, ...dirSegs.slice(prefixSegs.length)].join("/")}/**/${tail}`);
+        }
       }
     }
   }
@@ -240,8 +243,8 @@ export function ruleRegions(manifest, scopes, targetPkg) {
   const activeScopes = ownScopes.filter((scope) => scope.layer !== "absent");
   const regions = new Set([
     ...pkgEntries.map((pkg) => `${pkgSrc(pkg.folder)}/**`),
-    ...pkgEntries.flatMap((pkg) => (pkg.entries ?? []).map((entry) => entryFileOf(pkg, entry))),
-    ...activeScopes.map((scope) => (scope.file === true ? scope.pattern : `${scope.pattern}/**`)),
+    ...pkgEntries.flatMap((pkg) => (pkg.entries ?? []).flatMap((entry) => expandBraces(entryFileOf(pkg, entry)))),
+    ...activeScopes.flatMap((scope) => expandBraces(scope.file === true ? scope.pattern : `${scope.pattern}/**`)),
     ...locatedGlobs
   ]);
   return [...regions].toSorted(compareRegions(ownScopes));

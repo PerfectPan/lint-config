@@ -139,6 +139,13 @@ export function testReviewRegressions(): void {
               workspace: "none",
               nodeBuiltins: false
             },
+            wildSibling: {
+              path: "src/ext/order/other",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            },
             absent: { path: "src/infra", imports: [], external: false, workspace: "none", nodeBuiltins: false }
           }
         }
