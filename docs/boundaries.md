@@ -165,7 +165,7 @@ extensions and no `paths` aliases) but out of scope.
 `@perfectpan/lint-config/boundaries` also exports, without depending on a test framework:
 
 - `allowed`, `rejects`, `fresh`: the case constructors both repositories already share.
-- `createCaseRunner({ root, prepare, configFile, perPackage })`: copies the tracked files to a temporary directory
+- `createCaseRunner({ root, prepare, perPackage })`: copies the tracked files to a temporary directory
   (falling back to a directory walk outside Git), links `node_modules`, disables type-aware linting in the copy, runs
   `vp lint --format json` in batches of non-conflicting cases (either at the root or per package when
   `perPackage: true`) and returns `{ case, reported, passed, diagnostics }` per case, with `close()` removing the

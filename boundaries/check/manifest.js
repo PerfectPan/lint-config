@@ -326,7 +326,12 @@ function checkWorkspaceMembers(manifest, ignoreFolders, problems) {
     const norm = pkgDir(pattern).replace(/(?:\/\*\*)+$/, "");
     return { pattern, norm, isRoot: clean === "." || clean === "./", matched: false };
   });
-  for (const { name, folder } of discoverWorkspacePackages(manifest.root)) {
+  const before = problems.length;
+  const workspacePackages = discoverWorkspacePackages(manifest.root, problems);
+  if (problems.length > before) {
+    return;
+  }
+  for (const { name, folder } of workspacePackages) {
     const normFolder = pkgDir(folder);
     let ignored = false;
     for (const entry of matchers) {

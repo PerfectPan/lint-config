@@ -238,8 +238,6 @@ export interface CaseRunnerOptions {
   readonly root: string;
   /** Optional hook run after copying tracked files and linking `node_modules`, before running lint batches. */
   readonly prepare?: (copy: string) => void | Promise<void>;
-  /** Config file relative to `root` (or each package directory when `perPackage: true`). Defaults to `"vite.config.ts"`. */
-  readonly configFile?: string;
   /** Run `vp lint` inside each case's package directory instead of once at the repository root. */
   readonly perPackage?: boolean;
 }

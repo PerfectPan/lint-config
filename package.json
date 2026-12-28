@@ -14,8 +14,6 @@
   },
   "type": "module",
   "exports": {
-    "./oxlint.json": "./oxlint.json",
-    "./oxfmt.json": "./oxfmt.json",
     "./jscpd.json": "./jscpd.json",
     "./jscpd-audit.json": "./jscpd-audit.json",
     "./tsconfig/base.json": "./tsconfig/base.json",

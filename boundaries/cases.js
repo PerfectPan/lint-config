@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const CONFIG_FILE = "vite.config.ts";
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "coverage", "tmp"]);
 
 let freshCounter = 0;
@@ -211,13 +212,13 @@ function resolveVpBin(runCwd, copy, root) {
   throw lastError ?? new Error("Cannot locate vite-plus package");
 }
 
-function wrapConfig(copy, configFile) {
-  const target = join(copy, configFile);
+function wrapConfig(dir) {
+  const target = join(dir, CONFIG_FILE);
   if (!existsSync(target)) {
-    throw new Error(`Cannot wrap missing config file: ${configFile}`);
+    throw new Error(`Cannot wrap missing config file: ${CONFIG_FILE}`);
   }
-  const backupName = `repository.${configFile.replaceAll("/", "_")}`;
-  const backup = join(dirname(target), backupName);
+  const backupName = `repository.${CONFIG_FILE}`;
+  const backup = join(dir, backupName);
   const relImport = `./${backupName.replace(/\.ts$/, ".js")}`;
   renameSync(target, backup);
   // Boundary rules inspect syntax and resolved modules without types; disabling typeAware/typeCheck avoids rebuilding
@@ -301,7 +302,7 @@ function runVpLint(runCwd, copy, root, files, caseNames) {
  * Creates a framework-agnostic runner that copies the repository into a temporary directory, links `node_modules`,
  * disables type-aware linting in the copy, and runs non-conflicting case batches through `vp lint --format json`.
  */
-export function createCaseRunner({ root, prepare, configFile = "vite.config.ts", perPackage = false }) {
+export function createCaseRunner({ root, prepare, perPackage = false }) {
   const realRoot = realpathSync.native(root);
   let copyDir;
   let initialized = false;
@@ -319,7 +320,7 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts",
         await prepare(copyDir);
       }
       if (!perPackage) {
-        wrapConfig(copyDir, configFile);
+        wrapConfig(copyDir);
         wrappedDirs.add(copyDir);
       }
       initialized = true;
@@ -340,7 +341,7 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts",
         const pkg = perPackage ? pkgDirOf(batch[0].entry) : "";
         const runCwd = perPackage && pkg !== "" && pkg !== "." ? join(copy, pkg) : copy;
         if (perPackage && !wrappedDirs.has(runCwd)) {
-          wrapConfig(runCwd, configFile);
+          wrapConfig(runCwd);
           wrappedDirs.add(runCwd);
         }
         const undo = [];

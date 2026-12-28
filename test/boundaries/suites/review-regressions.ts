@@ -330,7 +330,7 @@ function testSettingsCloneAndManifestEdgeCases(): void {
   const dotWsRoot = mkdtempSync(join(tmpdir(), "boundaries-dot-ws-"));
   try {
     mkdirSync(join(dotWsRoot, "src"), { recursive: true });
-    writeFileSync(join(dotWsRoot, "pnpm-workspace.yaml"), 'packages: ["."]\n');
+    writeFileSync(join(dotWsRoot, "pnpm-workspace.yaml"), 'packages:\n  - "."\n');
     writeFileSync(join(dotWsRoot, "package.json"), JSON.stringify({ name: "dot-root-pkg" }));
     writeFileSync(join(dotWsRoot, "src/index.ts"), "export const ok = 1;\n");
     const dotWsManifest: BoundaryManifest = {

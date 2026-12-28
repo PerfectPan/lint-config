@@ -17,19 +17,17 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 
 ## Files
 
-| Export                                          | What it is                                                                   |
-| ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| `@perfectpan/lint-config/oxlint.json`           | oxlint base config: plugins, categories, options, rules and overrides        |
-| `@perfectpan/lint-config/oxfmt.json`            | oxfmt options and the ignore for generated `CHANGELOG.*` files               |
-| `@perfectpan/lint-config/jscpd.json`            | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0) |
-| `@perfectpan/lint-config/jscpd-audit.json`      | jscpd audit profile: adds token-level renamed clones, no default threshold   |
-| `@perfectpan/lint-config/tsconfig/base.json`    | strict compiler options without module, output, `types` or `include` choices |
-| `@perfectpan/lint-config/tsconfig/node.json`    | `base.json` + `module`/`moduleResolution` `NodeNext`                         |
-| `@perfectpan/lint-config/tsconfig/bundler.json` | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`          |
-| `@perfectpan/lint-config/knip`                  | ESM module exporting the shared Knip policy (hints fail the run)             |
-| `@perfectpan/lint-config/doc-translations`      | ESM module checking that translated Markdown documents match their sources   |
-| `@perfectpan/lint-config/vite-plus`             | ESM module exporting `lint` and `fmt` (the two JSON files) and `defineLint`  |
-| `@perfectpan/lint-config/vite-config-policy`    | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline |
+| Export                                          | What it is                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `@perfectpan/lint-config/jscpd.json`            | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0)     |
+| `@perfectpan/lint-config/jscpd-audit.json`      | jscpd audit profile: adds token-level renamed clones, no default threshold           |
+| `@perfectpan/lint-config/tsconfig/base.json`    | strict compiler options without module, output, `types` or `include` choices         |
+| `@perfectpan/lint-config/tsconfig/node.json`    | `base.json` + `module`/`moduleResolution` `NodeNext`                                 |
+| `@perfectpan/lint-config/tsconfig/bundler.json` | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`                  |
+| `@perfectpan/lint-config/knip`                  | ESM module exporting the shared Knip policy (hints fail the run)                     |
+| `@perfectpan/lint-config/doc-translations`      | ESM module checking that translated Markdown documents match their sources           |
+| `@perfectpan/lint-config/vite-plus`             | ESM module exporting the shared `lint` and `fmt` baselines and `defineLint`          |
+| `@perfectpan/lint-config/vite-config-policy`    | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline      |
 | `@perfectpan/lint-config/boundaries`            | ESM module for manifest-driven architecture boundary linting, checks and case runner |
 
 The package has no runtime dependencies. `oxlint`, `oxlint-tsgolint`, `oxfmt`, `typescript`, `vite-plus`,
@@ -79,59 +77,6 @@ Without `defineLint`, spread every nested value (`...lint.jsPlugins`, `...lint.r
 plain `jsPlugins: []`, `rules: {}` or `overrides: []` replaces the shared ones. The same holds for `fmt.ignorePatterns`: the shared list skips the
 `CHANGELOG.*` files that release tools generate, so a repository adding its own patterns spreads
 `...fmt.ignorePatterns` first.
-
-### Standalone oxlint and oxfmt
-
-```sh
-pnpm add -D oxlint oxlint-tsgolint oxfmt typescript "github:PerfectPan/lint-config#v0.12.0"
-```
-
-`oxlint-tsgolint` is required because the base config enables `typeAware` and `typeCheck`.
-
-`.oxlintrc.json`:
-
-```json
-{
-  "extends": ["./node_modules/@perfectpan/lint-config/oxlint.json"],
-  "ignorePatterns": ["dist/**"],
-  "overrides": [
-    {
-      "files": ["src/cli/**/*.ts"],
-      "rules": { "no-console": "off" }
-    }
-  ]
-}
-```
-
-JSON `extends` entries are file paths resolved relative to the config file. A package specifier such as
-`"@perfectpan/lint-config/oxlint.json"` fails with "No such file or directory". To extend by package name, use
-`oxlint.config.ts` instead:
-
-```ts
-import { lint } from "@perfectpan/lint-config/vite-plus";
-import { defineConfig } from "oxlint";
-
-export default defineConfig({
-  extends: [lint],
-  ignorePatterns: ["dist/**"]
-});
-```
-
-oxfmt has no `extends`. Point it at the shared file, or spread the options in `oxfmt.config.ts` when the repository
-needs its own ignore patterns. oxfmt resolves `ignorePatterns` from the directory of the config file, so the shared
-`CHANGELOG.*` ignore applies only through a config in the repository; with `-c` pointing at the shared file,
-generated changelogs are checked:
-
-```sh
-oxfmt -c node_modules/@perfectpan/lint-config/oxfmt.json --check .
-```
-
-```ts
-import { fmt } from "@perfectpan/lint-config/vite-plus";
-import { defineConfig } from "oxfmt";
-
-export default defineConfig({ ...fmt, ignorePatterns: [...fmt.ignorePatterns, "dist/**"] });
-```
 
 ### TypeScript
 
@@ -250,12 +195,10 @@ unlisted `vite.config.ts` files do not define `lint` or `fmt`, and validates eac
 `fmt` and `lint` baselines (including opt-in `tailwind` and `shadcn` checks, additive `"error"` rules, and narrow,
 justified `allowOverrides` waivers).
 
-```js
-// scripts/check-vite-config-policy.mjs
-import process from "node:process";
-import { runViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
+```ts
+import { checkViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
 
-process.exitCode = await runViteConfigPolicy({
+const { problems } = await checkViteConfigPolicy({
   configs: {
     "vite.config.ts": {
       fmt: true,
@@ -274,7 +217,7 @@ process.exitCode = await runViteConfigPolicy({
 });
 ```
 
-With no options, `checkViteConfigPolicy` and `runViteConfigPolicy` check `vite.config.ts` with `{ fmt: true, lint: true }`.
+With no options, `checkViteConfigPolicy` checks `vite.config.ts` with `{ fmt: true, lint: true }`.
 Inside a Git repository, discovery uses `git ls-files --cached --others --exclude-standard -z` (skipping deleted
 files); outside Git, it walks `root` skipping `node_modules`, `.git`, `dist`, `coverage` and any `ignoreDirs`.
 [docs/decisions.md](docs/decisions.md#vite-config-policy) records the loading strategy and baseline rules.

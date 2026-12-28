@@ -104,46 +104,31 @@ fi
 expect_pass "fixture: every dependency installed at its pinned floor" check_pinned_versions
 expect_pass "fixture: pins match package.json's peerDependencies floors" check_floors_match
 
-# oxlint floor: the shared config loads in the floor oxlint and its rules report.
-expect_pass "oxlint: clean source" "$bin/oxlint" -c oxlintrc.json src
-expect_fail "oxlint: unused variable" "no-unused-vars" "$bin/oxlint" -c oxlintrc.json invalid/unused-var.ts
-expect_fail "oxlint: built-in jsPlugin rule" "lint-config(no-conditional-undefined-spread)" "$bin/oxlint" -c oxlintrc.json invalid/conditional-spread.ts
-
-# oxlint-tsgolint floor: the shared typeAware and typeCheck options run on it, both the type-aware
-# rules and the TypeScript diagnostics forwarded into the lint pass.
-expect_fail "oxlint: type-aware rule (no-unnecessary-condition)" "no-unnecessary-condition" "$bin/oxlint" -c oxlintrc.json invalid/unnecessary-condition.ts
-expect_fail "oxlint: type check (noUncheckedIndexedAccess)" "TS2532" "$bin/oxlint" -c oxlintrc.json invalid/unchecked-index.ts
-
-# oxlint floor: the complexity rule loads there with its options, counts a flat switch as one decision, and is off in
-# test files through the shared override.
-expect_pass "oxlint: flat switch over a sum type" "$bin/oxlint" -c oxlintrc.json src/flat-switch.ts
-expect_fail "oxlint: function with more than 20 branches (complexity)" "eslint(complexity)" "$bin/oxlint" -c oxlintrc.json invalid/complexity.ts
+# vite-plus floor: defineLint's output runs through the floor vp, which delegates to the pinned oxlint,
+# oxlint-tsgolint, and oxfmt (vite-plus 0.2.x bundles an older oxlint; see docs/decisions.md).
+expect_pass "vite-plus lint: clean source" "$bin/vp" lint src
+expect_fail "vite-plus lint: unused variable" "no-unused-vars" "$bin/vp" lint invalid/unused-var.ts
+expect_fail "vite-plus lint: built-in jsPlugin rule" "lint-config(no-conditional-undefined-spread)" "$bin/vp" lint invalid/conditional-spread.ts
+expect_fail "vite-plus lint: type-aware rule (no-unnecessary-condition)" "no-unnecessary-condition" "$bin/vp" lint invalid/unnecessary-condition.ts
+expect_fail "vite-plus lint: type check (noUncheckedIndexedAccess)" "TS2532" "$bin/vp" lint invalid/unchecked-index.ts
+expect_pass "vite-plus lint: flat switch over a sum type" "$bin/vp" lint src/flat-switch.ts
+expect_fail "vite-plus lint: function with more than 20 branches (complexity)" "eslint(complexity)" "$bin/vp" lint invalid/complexity.ts
 mkdir -p tmp
 cp invalid/complexity.ts tmp/complexity.test.ts
-expect_pass "oxlint: test function with more than 20 branches" "$bin/oxlint" -c oxlintrc.json tmp/complexity.test.ts
-
-# oxfmt floor: the shared format options load and check.
-expect_pass "oxfmt: shared json" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check src
+expect_pass "vite-plus lint: test function with more than 20 branches" "$bin/vp" lint tmp/complexity.test.ts
 
 # typescript floor: the shared tsconfig extends through the package exports and its strict flags report.
 expect_pass "tsc: shared base tsconfig" "$bin/tsc" -p tsc/base.json
 expect_fail "tsc: noUncheckedIndexedAccess" "TS2532" "$bin/tsc" -p tsc/invalid.json
-
-# vite-plus floor: defineLint's output runs through the floor vp, which uses the project's own oxlint
-# (vite-plus 0.2.x bundles an older one; see docs/decisions.md).
-expect_pass "vite-plus lint: clean source" "$bin/vp" lint src
-expect_fail "vite-plus lint: unused variable" "no-unused-vars" "$bin/vp" lint invalid/unused-var.ts
-expect_fail "vite-plus lint: built-in jsPlugin rule" "lint-config(no-conditional-undefined-spread)" "$bin/vp" lint invalid/conditional-spread.ts
-expect_fail "vite-plus lint: function with more than 20 branches (complexity)" "eslint(complexity)" "$bin/vp" lint invalid/complexity.ts
 
 # eslint-plugin-better-tailwindcss floor: the tailwind opt-in check loads through defineLint's jsPlugins
 # and the rules compile the fixture stylesheet.
 expect_pass "tailwind: theme tokens and allowed arbitrary values" "$bin/vp" lint tailwind/badge.tsx
 expect_fail "tailwind: unknown class" "better-tailwindcss(no-unknown-classes)" "$bin/vp" lint tailwind/invalid/unknown-class.tsx
 
+# oxfmt and vite-plus floors: the shared format options and CHANGELOG.* ignore load at any depth below the config.
 expect_pass "vite-plus fmt: clean source" "$bin/vp" fmt --check src
-# oxfmt and vite-plus floors: the shared CHANGELOG.* ignore loads and matches at any depth below the config.
-expect_fail "oxfmt: changelog fixture is unformatted" "Format issues found" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check changelog
+expect_fail "oxfmt: changelog fixture is unformatted" "Format issues found" "$bin/oxfmt" --check changelog
 expect_pass "vite-plus fmt: skips CHANGELOG.md at any depth" "$bin/vp" fmt --check changelog
 
 # jscpd floor: the shared gate profile runs through the floor binary, blocks exact clones and

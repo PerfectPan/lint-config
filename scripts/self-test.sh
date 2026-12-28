@@ -73,10 +73,9 @@ check_lint() {
 check_react_override() {
   node --input-type=module -e '
     import { execFileSync } from "node:child_process";
-    import { readFileSync } from "node:fs";
+    import { lint } from "@perfectpan/lint-config/vite-plus";
 
-    const config = JSON.parse(readFileSync("node_modules/@perfectpan/lint-config/oxlint.json", "utf8"));
-    const { rules } = config.overrides.find((override) => override.plugins?.includes("react"));
+    const { rules } = lint.overrides.find((override) => override.plugins?.includes("react"));
     const listed = JSON.parse(execFileSync("node_modules/.bin/oxlint", ["--rules", "-f", "json"], { encoding: "utf8" }));
     const missing = listed
       .filter(({ scope, value }) => scope === "react" && value !== "no-multi-comp")
@@ -113,6 +112,25 @@ check_define_lint_switches() {
   '
 }
 
+check_removed_exports() {
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+
+    await assert.rejects(
+      () => import("@perfectpan/lint-config/oxlint.json", { with: { type: "json" } }),
+      { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }
+    );
+    await assert.rejects(
+      () => import("@perfectpan/lint-config/oxfmt.json", { with: { type: "json" } }),
+      { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }
+    );
+    const policy = await import("@perfectpan/lint-config/vite-config-policy");
+    assert.equal("runViteConfigPolicy" in policy, false);
+    const boundaries = await import("@perfectpan/lint-config/boundaries");
+    assert.equal("diffBoundaryLint" in boundaries, false);
+  '
+}
+
 # Generated fixtures under tmp/ so the committed tree stays short.
 mkdir -p tmp/src tmp/test/fixtures/src
 for i in $(seq 1 401); do
@@ -143,10 +161,9 @@ cp invalid/complexity.ts tmp/complexity.test.ts
 printf 'export const orphanTest = true;\n' >tmp/src/orphan.test.ts
 printf 'export const fixtureTest = true;\n' >tmp/test/fixtures/src/fixture.test.ts
 
-check_lint "oxlint .oxlintrc.json extends" "$bin/oxlint" -c oxlintrc.json
-check_lint "oxlint oxlint.config.ts extends" "$bin/oxlint" -c oxlint-package.config.ts
 check_lint "vite-plus lint" "$bin/vp" lint
 expect_pass "react override turns off every react rule except no-multi-comp" check_react_override
+expect_pass "removed exports stay unexported" check_removed_exports
 
 # defineLint's tailwind and shadcn checks run only through vite-plus, where test/consumer/vite.config.ts enables them.
 expect_pass "tailwind: theme tokens and allowed arbitrary values" "$bin/vp" lint tailwind/badge.tsx
@@ -162,18 +179,13 @@ expect_fail "shadcn: Radix primitive outside components/ui" "eslint(no-restricte
 expect_fail "shadcn: repository's own import restriction still applies" "node:fs" "$bin/vp" lint shadcn/invalid/local-restricted-import.tsx
 expect_pass "defineLint: tailwind and shadcn off by default, literalValues switch" check_define_lint_switches
 
-expect_pass "oxfmt shared json" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check src
-expect_pass "oxfmt oxfmt.config.ts" "$bin/oxfmt" -c oxfmt-package.config.ts --check src
 expect_pass "vite-plus fmt" "$bin/vp" fmt --check src
 expect_fail "oxfmt defaults differ from fixture" "Format issues found" "$bin/oxfmt" -c oxfmt-defaults.json --check src
 
 # Release tools write CHANGELOG.*, and @changesets/changelog-github indents the blank lines of a multi-paragraph
-# summary. The shared ignore skips it at any depth below a repository config that spreads fmt; ignore patterns
-# resolve from the config file's directory, so pointing -c at the shared file does not skip it.
+# summary. The shared ignore skips it at any depth below a repository config that spreads fmt.
 expect_fail "oxfmt defaults: changelog fixture is unformatted" "Format issues found" "$bin/oxfmt" -c oxfmt-defaults.json --check changelog
 expect_pass "vite-plus fmt: skips CHANGELOG.md at any depth" "$bin/vp" fmt --check changelog
-expect_pass "oxfmt oxfmt.config.ts: skips CHANGELOG.md at any depth" "$bin/oxfmt" -c oxfmt-package.config.ts --check changelog
-expect_fail "oxfmt shared json: ignore does not reach the repository" "Format issues found" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check changelog
 
 for variant in base node bundler; do
   expect_pass "tsc tsconfig/$variant.json" "$bin/tsc" -p "tsc/$variant.json"
@@ -182,7 +194,7 @@ done
 
 expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy)" "$bin/tsc" -p tsc/config-files.json
 expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../doc-translations/doc-translations.test.mjs
-expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, allowOverrides, and CLI" node --test ../vite-config-policy/vite-config-policy.test.mjs
+expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, boundaries, and allowOverrides" node --test ../vite-config-policy/vite-config-policy.test.mjs
 
 # The boundaries fixture: exercises @perfectpan/lint-config/boundaries (types, generator, checkManifest,
 # missingBoundaryRules and createCaseRunner across every tag and context kind).

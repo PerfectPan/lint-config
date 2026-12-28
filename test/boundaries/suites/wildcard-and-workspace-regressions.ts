@@ -102,12 +102,12 @@ function testNodeBuiltinsPolicyNotSharedMutable(): void {
   assert.deepEqual(missingBoundaryRules(fresh, manifest), []);
 }
 
-function testWorkspaceFlowBraceAndIgnoreDot(): void {
-  const root = mkdtempSync(join(tmpdir(), "boundaries-flow-ws-"));
+function testWorkspaceGlobsAndIgnoreDot(): void {
+  const root = mkdtempSync(join(tmpdir(), "boundaries-ws-globs-"));
   try {
     mkdirSync(join(root, "packages/a/src"), { recursive: true });
     mkdirSync(join(root, "packages/b/src"), { recursive: true });
-    writeFileSync(join(root, "pnpm-workspace.yaml"), 'packages: [\n  "packages/{a,b}",\n  "."\n]\n');
+    writeFileSync(join(root, "pnpm-workspace.yaml"), 'packages:\n  - "packages/{a,b}"\n  - "."\n');
     writeFileSync(join(root, "package.json"), JSON.stringify({ private: true }));
     writeFileSync(join(root, "packages/a/package.json"), JSON.stringify({ name: "@flow/a" }));
     writeFileSync(join(root, "packages/b/package.json"), JSON.stringify({ name: "@flow/b" }));
@@ -123,21 +123,29 @@ function testWorkspaceFlowBraceAndIgnoreDot(): void {
         src: { path: "src", imports: ["src"], external: false, workspace: "none" as const, nodeBuiltins: false }
       }
     });
-    const flowManifest: BoundaryManifest = {
+    const wsManifest: BoundaryManifest = {
       root,
       manifestPath: "boundaries.ts",
       packages: { "@flow/a": pkgRule("packages/a"), "@flow/b": pkgRule("packages/b") },
       layers: {},
       kinds: {}
     };
-    assert.deepEqual(checkManifest(flowManifest), { problems: [] });
+    assert.deepEqual(checkManifest(wsManifest), { problems: [] });
 
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@flow/root", private: true }));
-    assert.deepEqual(checkManifest(flowManifest, { ignoreFolders: ["."] }), { problems: [] });
+    assert.deepEqual(checkManifest(wsManifest, { ignoreFolders: ["."] }), { problems: [] });
 
-    // Character-class glob `[a-z]` inside flow list must not truncate parsing at `]`.
-    writeFileSync(join(root, "pnpm-workspace.yaml"), 'packages: ["packages/[a-b]*", "."]\n');
-    assert.deepEqual(checkManifest(flowManifest, { ignoreFolders: ["."] }), { problems: [] });
+    // Character-class glob `[a-b]` in block-list form expands normally.
+    writeFileSync(join(root, "pnpm-workspace.yaml"), 'packages:\n  - "packages/[a-b]*"\n  - "."\n');
+    assert.deepEqual(checkManifest(wsManifest, { ignoreFolders: ["."] }), { problems: [] });
+
+    // Inline flow syntax (same line or indented next line) fails closed instead of silently ignoring packages.
+    for (const inline of ['packages: ["packages/*", "."]\n', 'packages:\n  ["packages/*", "."]\n']) {
+      writeFileSync(join(root, "pnpm-workspace.yaml"), inline);
+      assert.deepEqual(checkManifest(wsManifest, { ignoreFolders: ["."] }), {
+        problems: ['pnpm-workspace.yaml: inline "packages:" value is not supported; use a block list ("- ...")']
+      });
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -195,6 +203,6 @@ export async function testWildcardAndWorkspaceRegressions(): Promise<void> {
   testGlobstarOrthogonalIntersection();
   testWildcardPinnedNarrowAndNodeBuiltins();
   testNodeBuiltinsPolicyNotSharedMutable();
-  testWorkspaceFlowBraceAndIgnoreDot();
+  testWorkspaceGlobsAndIgnoreDot();
   await testRunnerPerPackageConfigAndRollback();
 }

@@ -326,11 +326,16 @@ async function testRunnerErrorPaths(): Promise<void> {
     broken.close();
   }
 
-  const missingConfig = createCaseRunner({ root: manifest.root, configFile: "nope.config.ts" });
+  const missingConfig = createCaseRunner({
+    root: manifest.root,
+    prepare(copy) {
+      rmSync(join(copy, "vite.config.ts"));
+    }
+  });
   try {
     await assert.rejects(
       () => missingConfig.run([allowed("probe", "packages/kit", "src/index.ts", "")]),
-      /Cannot wrap missing config file/
+      /Cannot wrap missing config file: vite\.config\.ts/
     );
   } finally {
     missingConfig.close();

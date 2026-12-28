@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { checkViteConfigPolicy, runViteConfigPolicy } from "../../vite-config-policy/index.js";
+import { checkViteConfigPolicy } from "../../vite-config-policy/index.js";
 import { defineLint, fmt, lint } from "../../vite-plus.js";
 
 const vitePlusUrl = pathToFileURL(resolve(import.meta.dirname, "../../vite-plus.js")).href;
@@ -344,16 +344,10 @@ describe("checkViteConfigPolicy", () => {
     });
     assert.deepEqual(result.problems, []);
   });
-});
 
-describe("runViteConfigPolicy", () => {
-  it("handles --help, -h, unexpected args, clean pass, and failure exit codes", async () => {
-    const root = makeRepo({ "vite.config.ts": "" });
-    assert.equal(await runViteConfigPolicy({ root }, ["--help"]), 0);
-    assert.equal(await runViteConfigPolicy({ root }, ["-h"]), 0);
-    assert.equal(await runViteConfigPolicy({ root }, ["--unknown"]), 2);
-    assert.equal(await runViteConfigPolicy({ root, loadConfig: async () => cleanConfig() }, []), 0);
-    assert.equal(await runViteConfigPolicy({ root, loadConfig: async () => ({}) }, []), 1);
+  it("does not export runViteConfigPolicy", async () => {
+    const mod = await import("../../vite-config-policy/index.js");
+    assert.equal("runViteConfigPolicy" in mod, false);
   });
 });
 
@@ -747,5 +741,21 @@ describe("checkViteConfigPolicy security regressions", () => {
     });
     hasProblem(extraSettingResult.problems, 'lint.settings["boundaries/ignore"] is not allowed');
     hasProblem(extraSettingResult.problems, 'lint.settings["boundaries/include"] is not allowed');
+
+    const missingPluginAndSettingCfg = structuredClone(aloneCfg);
+    missingPluginAndSettingCfg.lint.jsPlugins = missingPluginAndSettingCfg.lint.jsPlugins.filter(
+      (plugin) => !(typeof plugin === "object" && plugin.name === "boundaries")
+    );
+    missingPluginAndSettingCfg.lint.settings["boundaries/legacy-templates"] = true;
+    const missingPluginAndSettingResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => missingPluginAndSettingCfg
+    });
+    hasProblem(missingPluginAndSettingResult.problems, "lint.jsPlugins is missing boundary plugin");
+    hasProblem(
+      missingPluginAndSettingResult.problems,
+      'lint.settings["boundaries/legacy-templates"] must match generated boundary settings'
+    );
   });
 });

@@ -128,23 +128,57 @@ export function boundaryLint(options) {
 }
 
 /**
+ * Compares a resolved lint config against generated boundary rules and returns missing plugins, mismatched or extra
+ * `boundaries/*` settings, and missing or altered tail override indices.
+ */
+export function diffBoundaryLint(lintConfig, expected) {
+  const actualPlugins = Array.isArray(lintConfig?.jsPlugins) ? lintConfig.jsPlugins : [];
+  const missingPlugins = expected.jsPlugins.filter(
+    (plugin) => !actualPlugins.some((candidate) => isDeepStrictEqual(candidate, plugin))
+  );
+  const rawSettings = lintConfig?.settings;
+  const settings =
+    typeof rawSettings === "object" && rawSettings !== null && !Array.isArray(rawSettings) ? rawSettings : undefined;
+  const mismatchedSettings = Object.entries(expected.settings)
+    .filter(
+      ([key, value]) =>
+        settings === undefined || !Object.hasOwn(settings, key) || !isDeepStrictEqual(settings[key], value)
+    )
+    .map(([key]) => key);
+  const extraSettings =
+    settings === undefined
+      ? []
+      : Object.keys(settings).filter((key) => key.startsWith("boundaries/") && !Object.hasOwn(expected.settings, key));
+  const actualOverrides = Array.isArray(lintConfig?.overrides) ? lintConfig.overrides : undefined;
+  const tailMissing = actualOverrides === undefined || actualOverrides.length < expected.overrides.length;
+  const mismatchedOverrides = [];
+  if (!tailMissing) {
+    const start = actualOverrides.length - expected.overrides.length;
+    for (let i = 0; i < expected.overrides.length; i += 1) {
+      if (!isDeepStrictEqual(actualOverrides[start + i], expected.overrides[i])) {
+        mismatchedOverrides.push(start + i);
+      }
+    }
+  }
+  return {
+    missingPlugins,
+    mismatchedSettings,
+    extraSettings,
+    expectedOverrideCount: expected.overrides.length,
+    tailMissing,
+    mismatchedOverrides
+  };
+}
+
+/**
  * Returns the parts of the generated boundary rules (`jsPlugins`, `settings`, `overrides`) that a resolved lint
  * config lacks or places before another override.
  */
 export function missingBoundaryRules(lintConfig, options) {
-  const expected = boundaryLint(options);
-  const has = (own, items) =>
-    items.every((item) => own?.some((candidate) => isDeepStrictEqual(candidate, item)) === true);
-  const settings = Object.fromEntries(
-    Object.entries(lintConfig?.settings ?? {}).filter(
-      ([key]) => key.startsWith("boundaries/") || Object.hasOwn(expected.settings, key)
-    )
-  );
+  const diff = diffBoundaryLint(lintConfig, boundaryLint(options));
   return [
-    ...(has(lintConfig?.jsPlugins, expected.jsPlugins) ? [] : ["jsPlugins"]),
-    ...(isDeepStrictEqual(settings, expected.settings) ? [] : ["settings"]),
-    ...(isDeepStrictEqual(lintConfig?.overrides?.slice(-expected.overrides.length), expected.overrides)
-      ? []
-      : ["overrides"])
+    ...(diff.missingPlugins.length > 0 ? ["jsPlugins"] : []),
+    ...(diff.mismatchedSettings.length > 0 || diff.extraSettings.length > 0 ? ["settings"] : []),
+    ...(diff.tailMissing || diff.mismatchedOverrides.length > 0 ? ["overrides"] : [])
   ];
 }

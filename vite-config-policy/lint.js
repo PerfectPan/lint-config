@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as eq } from "node:util";
 
-import { boundaryLint } from "../boundaries/lint/generate.js";
+import { boundaryLint, diffBoundaryLint } from "../boundaries/lint/generate.js";
 import { shadcnOverrides } from "../shadcn/index.js";
 import { tailwindOverrides, tailwindPlugins } from "../tailwind/index.js";
 import { lint } from "../vite-plus.js";
@@ -208,27 +208,24 @@ function checkExtraOverride(rel, i, ov, expRules, protRules, allowed, problems) 
   }
 }
 
-function checkLintOverrides(rel, actual, exp, bnd, allowOverrides, problems) {
+function checkLintOverrides(rel, actual, exp, bndDiff, allowOverrides, problems) {
   const allowed = Array.isArray(allowOverrides)
     ? allowOverrides.map((e, i) => validateAllowEntry(rel, i, e, problems)).filter(Boolean)
     : (allowOverrides !== undefined && problems.push(`${rel}: allowOverrides must be an array`), []);
-  const tailLen = bnd ? bnd.overrides.length : 0;
+  const tailLen = bndDiff ? bndDiff.expectedOverrideCount : 0;
   if (!Array.isArray(actual) || actual.length < exp.overrides.length + tailLen) {
     problems.push(
-      `${rel}: lint.overrides must include all ${exp.overrides.length} baseline overrides${bnd ? ` followed by all ${tailLen} boundary overrides` : ""}`
+      `${rel}: lint.overrides must include all ${exp.overrides.length} baseline overrides${bndDiff ? ` followed by all ${tailLen} boundary overrides` : ""}`
     );
     return;
   }
   exp.overrides.forEach(
     (e, i) => !eq(actual[i], e) && problems.push(`${rel}: lint.overrides[${i}] must match shared baseline`)
   );
-  if (bnd) {
-    const start = actual.length - tailLen;
-    bnd.overrides.forEach(
-      (e, i) =>
-        !eq(actual[start + i], e) &&
-        problems.push(`${rel}: lint.overrides[${start + i}] must match generated boundary overrides at the tail`)
-    );
+  if (bndDiff) {
+    for (const idx of bndDiff.mismatchedOverrides) {
+      problems.push(`${rel}: lint.overrides[${idx}] must match generated boundary overrides at the tail`);
+    }
   }
   const prot = new Map();
   for (const ov of exp.overrides) {
@@ -238,7 +235,7 @@ function checkLintOverrides(rel, actual, exp, bnd, allowOverrides, problems) {
       }
     }
   }
-  const midEnd = bnd ? actual.length - tailLen : actual.length;
+  const midEnd = bndDiff ? actual.length - tailLen : actual.length;
   actual
     .slice(exp.overrides.length, midEnd)
     .forEach((ov, k) => checkExtraOverride(rel, exp.overrides.length + k, ov, exp.rules, prot, allowed, problems));
@@ -250,26 +247,6 @@ function checkLintOverrides(rel, actual, exp, bnd, allowOverrides, problems) {
   );
 }
 
-function checkBoundaryMeta(rel, actual, bnd, problems) {
-  for (const plugin of bnd.jsPlugins) {
-    if (!Array.isArray(actual.jsPlugins) || !actual.jsPlugins.some((candidate) => eq(candidate, plugin))) {
-      problems.push(`${rel}: lint.jsPlugins is missing boundary plugin ${j(plugin)}`);
-    }
-  }
-  for (const [k, v] of Object.entries(bnd.settings)) {
-    if (!isObj(actual.settings) || !eq(actual.settings[k], v)) {
-      problems.push(`${rel}: lint.settings[${j(k)}] must match generated boundary settings`);
-    }
-  }
-  if (isObj(actual.settings)) {
-    for (const k of Object.keys(actual.settings)) {
-      if (k.startsWith("boundaries/") && !hasOwn(bnd.settings, k)) {
-        problems.push(`${rel}: lint.settings[${j(k)}] is not allowed when boundaries is enabled`);
-      }
-    }
-  }
-}
-
 function checkLint(rel, actual, policy, problems) {
   if (!checkSection(rel, "lint", actual, policy, problems)) {
     return;
@@ -279,6 +256,7 @@ function checkLint(rel, actual, policy, problems) {
   }
   const exp = buildExpectedLint(rel, policy, actual, problems);
   const bnd = policy !== true && policy.boundaries ? boundaryLint(policy.boundaries) : undefined;
+  const bndDiff = bnd ? diffBoundaryLint(actual, bnd) : undefined;
   const badMeta = ["categories", "options"].filter((k) => !eq(actual[k], exp[k]));
   const miss = isStrArr(actual.plugins) ? exp.plugins.filter((p) => !actual.plugins.includes(p)) : undefined;
   problems.push(
@@ -290,14 +268,29 @@ function checkLint(rel, actual, policy, problems) {
   if (!Array.isArray(actual.jsPlugins) || exp.jsPlugins.some((p, i) => !eq(actual.jsPlugins[i], p))) {
     problems.push(`${rel}: lint.jsPlugins must start with the shared baseline entries in order`);
   }
-  if (bnd) {
-    checkBoundaryMeta(rel, actual, bnd, problems);
+  if (bndDiff) {
+    for (const plugin of bndDiff.missingPlugins) {
+      problems.push(`${rel}: lint.jsPlugins is missing boundary plugin ${j(plugin)}`);
+    }
+    for (const k of bndDiff.mismatchedSettings) {
+      problems.push(`${rel}: lint.settings[${j(k)}] must match generated boundary settings`);
+    }
+    for (const k of bndDiff.extraSettings) {
+      problems.push(`${rel}: lint.settings[${j(k)}] is not allowed when boundaries is enabled`);
+    }
   }
   if (actual.ignorePatterns !== undefined) {
     checkPatterns(rel, "lint.ignorePatterns", actual.ignorePatterns, true, problems);
   }
   checkLintRules(rel, actual.rules, exp.rules, problems);
-  checkLintOverrides(rel, actual.overrides, exp, bnd, policy === true ? undefined : policy.allowOverrides, problems);
+  checkLintOverrides(
+    rel,
+    actual.overrides,
+    exp,
+    bndDiff,
+    policy === true ? undefined : policy.allowOverrides,
+    problems
+  );
 }
 
 export { checkLint, checkPatterns, checkSection, isObj, normPattern };

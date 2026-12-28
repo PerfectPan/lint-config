@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import process from "node:process";
 
-import { checkViteConfigPolicy, runViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
+import { checkViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
 
 const appCss = fileURLToPath(new URL("./tailwind/theme.css", import.meta.url));
 
@@ -30,5 +30,5 @@ const result = await checkViteConfigPolicy({
 });
 
 if (result.problems.length > 0) {
-  process.exitCode = await runViteConfigPolicy({ root: process.cwd() });
+  process.exitCode = 1;
 }

@@ -5,98 +5,28 @@ export function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-function parseInlineList(raw) {
-  const items = [];
-  let current = "";
-  let quote = undefined;
-  let braceDepth = 0;
-  for (const ch of raw) {
-    if (quote !== undefined) {
-      current += ch;
-      if (ch === quote) {
-        quote = undefined;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      current += ch;
-    } else if (ch === "{") {
-      braceDepth += 1;
-      current += ch;
-    } else if (ch === "}") {
-      braceDepth = Math.max(0, braceDepth - 1);
-      current += ch;
-    } else if (ch === "," && braceDepth === 0) {
-      items.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  items.push(current);
-  return items.map((item) => item.trim().replace(/^(['"])(.*)\1$/, "$2")).filter((item) => item !== "");
-}
-
-function findFlowClose(text) {
-  let quote = undefined;
-  let depth = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (quote !== undefined) {
-      if (ch === quote) {
-        quote = undefined;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-    } else if (ch === "[") {
-      depth += 1;
-    } else if (ch === "]") {
-      if (depth === 0) {
-        return i;
-      }
-      depth -= 1;
-    }
-  }
-  return -1;
-}
-
-function parsePnpmWorkspaceGlobs(text) {
+function parsePnpmWorkspaceGlobs(text, problems = []) {
   const globs = [];
   let inPackages = false;
-  let flowBuffer = undefined;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.replace(/\s+#.*$/, "").trimEnd();
     if (line.trim() === "" || line.trim().startsWith("#")) {
       continue;
     }
-    if (flowBuffer !== undefined) {
-      flowBuffer += `,${line.trim()}`;
-      const end = findFlowClose(flowBuffer);
-      if (end >= 0) {
-        return parseInlineList(flowBuffer.slice(0, end));
-      }
-      continue;
-    }
     if (!inPackages) {
-      const flowStart = /^packages\s*:\s*\[(.*)$/.exec(line);
-      if (flowStart !== null) {
-        const rest = flowStart[1];
-        const end = findFlowClose(rest);
-        if (end >= 0) {
-          return parseInlineList(rest.slice(0, end));
-        }
-        flowBuffer = rest;
-        continue;
-      }
       if (/^packages\s*:\s*$/.test(line)) {
         inPackages = true;
+      } else if (/^packages\s*:/.test(line)) {
+        problems.push('pnpm-workspace.yaml: inline "packages:" value is not supported; use a block list ("- ...")');
+        return [];
       }
       continue;
     }
     if (!/^\s*-\s+/.test(line)) {
+      if (/^\s/.test(line)) {
+        problems.push('pnpm-workspace.yaml: inline "packages:" value is not supported; use a block list ("- ...")');
+        return [];
+      }
       break;
     }
     const item = line
@@ -141,10 +71,10 @@ function expandWorkspaceGlobs(root, patterns) {
     });
 }
 
-export function discoverWorkspacePackages(root) {
+export function discoverWorkspacePackages(root, problems = []) {
   const pnpmWorkspace = join(root, "pnpm-workspace.yaml");
   if (existsSync(pnpmWorkspace)) {
-    return expandWorkspaceGlobs(root, parsePnpmWorkspaceGlobs(readFileSync(pnpmWorkspace, "utf8")));
+    return expandWorkspaceGlobs(root, parsePnpmWorkspaceGlobs(readFileSync(pnpmWorkspace, "utf8"), problems));
   }
   const rootPkgPath = join(root, "package.json");
   if (!existsSync(rootPkgPath)) {

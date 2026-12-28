@@ -161,8 +161,8 @@ and trailing-comma options to avoid reformatting its whole history; for example 
   `CHANGELOG.json`. Ignore paths are otherwise project-specific and stay in the consuming repository; this one is
   the same in every consumer, and with it a package that spreads `fmt` without its own patterns, including a newly
   published one, needs no setting of its own. oxfmt resolves the pattern from the config file's directory and
-  matches it at any depth below a repository config that spreads `fmt`; it does not apply when `-c` points at the
-  shared file, and a repository with its own patterns spreads `...fmt.ignorePatterns`.
+  matches it at any depth below a repository config that spreads `fmt`; a repository with its own patterns spreads
+  `...fmt.ignorePatterns`.
 
 ## TypeScript
 
@@ -418,10 +418,12 @@ the manifest schema and tag table.
   `.d.ts`/`.js`/`.jsx`/`.mjs`/`.cjs`/`.mts`/`.cts` under `src/` while keeping `.ts`/`.tsx` checked;
   `createCaseRunner` disables `typeAware`/`typeCheck` in its temporary copy because boundary rules inspect syntax and
   resolved modules, not types.
-- **`vite-config-policy` with `boundaries`:** when `policy.boundaries` is set, `checkLint` checks `bnd.jsPlugins`
-  presence, exact `bnd.settings` values, and that `bnd.overrides` sit at the tail of `lint.overrides`, while running
+- **`vite-config-policy` with `boundaries`:** when `policy.boundaries` is set, `checkLint` and
+  `missingBoundaryRules` share `diffBoundaryLint` to check `bnd.jsPlugins` presence, exact `bnd.settings` values
+  (rejecting extra `boundaries/*` keys), and that `bnd.overrides` sit at the tail of `lint.overrides`, while running
   `checkExtraOverride` only on the middle local overrides so `boundaries`'s `no-restricted-imports` never collides
-  with `shadcn`'s protected rule.
+  with `shadcn`'s protected rule. `pnpm-workspace.yaml` discovery requires block-list `packages:` entries and fails
+  closed on inline values.
 - **Adoption fixes (`bundledExternal`, `ignoreFolders`, private `devDependencies`, slash keys, `[unresolved]`):**
   `PackageRule.bundledExternal` declares base npm deps carried in `package.json#dependencies` solely for inlined
   private workspaces (validated against `dependencies` and another workspace's `external`, never granting `src/`
