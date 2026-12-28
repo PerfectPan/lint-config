@@ -108,6 +108,59 @@ export function testReviewRegressions(): void {
       kinds: { business: ["domain"] }
     };
     assert.deepEqual(checkManifest(rootAreaManifest), { problems: [] });
+
+    // Conflicting directory-level areas (child, trailing slash, wildcard layer, absent layer) and unknown layer ref.
+    const conflictManifest: BoundaryManifest = {
+      ...rootAreaManifest,
+      packages: {
+        "root-area-pkg": {
+          ...rootAreaManifest.packages["root-area-pkg"]!,
+          areas: {
+            sub: { path: "src/domain/sub", imports: [], external: false, workspace: "none", nodeBuiltins: false },
+            slash: { path: "src/domain/", imports: [], external: false, workspace: "none", nodeBuiltins: false },
+            wild: {
+              path: "src/domain/order/adapters",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            },
+            absent: { path: "src/infra", imports: [], external: false, workspace: "none", nodeBuiltins: false }
+          }
+        }
+      },
+      layers: {
+        ...rootAreaManifest.layers,
+        domain: { ...rootAreaManifest.layers.domain!, imports: ["domain", "typo-layer"] },
+        adapters: {
+          path: "domain/*/adapters",
+          imports: ["domain"],
+          external: false,
+          workspace: "none",
+          upstream: "type",
+          nodeBuiltins: false
+        },
+        infra: {
+          path: "infra",
+          imports: ["domain"],
+          external: false,
+          workspace: "none",
+          upstream: "type",
+          nodeBuiltins: true
+        }
+      },
+      kinds: { business: ["domain", "adapters"] }
+    };
+    const conflictProblems = checkManifest(conflictManifest).problems;
+    for (const needle of [
+      "cannot share the package with areas (sub, slash, wild, absent)",
+      'layer "domain": imports unknown layer "typo-layer"'
+    ]) {
+      assert.ok(
+        conflictProblems.some((p) => p.includes(needle)),
+        `expected problem containing "${needle}", got:\n${conflictProblems.join("\n")}`
+      );
+    }
   } finally {
     rmSync(rootAreaRoot, { recursive: true, force: true });
   }

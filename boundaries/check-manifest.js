@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 
 import {
   buildScopes,
@@ -118,18 +118,34 @@ function checkPackageDeps(pkgName, pkgRule, pkgJson, manifestPackages, problems)
   }
 }
 
+function pathsOverlap(left, right) {
+  return (
+    left === right ||
+    left.startsWith(`${right}/`) ||
+    right.startsWith(`${left}/`) ||
+    matchesGlob(left, right) ||
+    matchesGlob(right, left)
+  );
+}
+
 function checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, problems) {
-  const layerPaths = (manifest.kinds[ctxRule.kind] ?? [])
-    .map((layer) => manifest.layers[layer]?.path)
-    .filter((p) => p !== undefined);
-  const hasCatchAllLayer = layerPaths.some((p) => p === "." || p === "*");
+  const kindLayers = manifest.kinds[ctxRule.kind] ?? [];
+  const activePaths = kindLayers.map((layer) => manifest.layers[layer]?.path).filter((p) => p !== undefined);
+  const hasCatchAllLayer = activePaths.some((p) => p === "." || p === "*");
+  const absentPaths = Object.entries(manifest.layers)
+    .filter(
+      ([layer, rule]) =>
+        !kindLayers.includes(layer) && rule.kindGated !== false && !rule.path.includes("*") && rule.path !== "."
+    )
+    .map(([, rule]) => rule.path);
+  const claimedPaths = [...activePaths, ...absentPaths].map((lp) => joinPosix("src", lp));
   const conflicting = Object.entries(pkgRule.areas ?? {})
     .filter(([areaName, areaRule]) => {
       if (areaName === "entry" || isFilePattern(areaRule.path)) {
         return false;
       }
-      const norm = areaRule.path.replace(/\/\*\*$/, "");
-      return norm === "src" || hasCatchAllLayer || layerPaths.some((lp) => joinPosix("src", lp) === norm);
+      const norm = joinPosix(areaRule.path.replace(/\/\*\*$/, ""));
+      return norm === "src" || hasCatchAllLayer || claimedPaths.some((lp) => pathsOverlap(norm, lp));
     })
     .map(([areaName]) => areaName);
   if (conflicting.length > 0) {

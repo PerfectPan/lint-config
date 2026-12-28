@@ -237,7 +237,7 @@ function deepImportPolicies(manifest, pkgRule, fromAny) {
 
 /**
  * Generates `boundaries/dependencies` policies for one package. Policies evaluate in order and the last match wins:
- * forbidden defaults -> allowed grants -> targeted restrictions so diagnostics report the most specific tag.
+ * forbidden defaults -> package types-only -> allowed grants -> targeted restrictions so diagnostics report the most specific tag.
  */
 export function policiesOfPackage(manifest, scopes, pkgName) {
   const pkgRule = manifest.packages[pkgName];
