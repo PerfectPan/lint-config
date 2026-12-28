@@ -1,4 +1,4 @@
-import { contextPublicTargets, isRootContext, joinPosix, normalizeExports, pkgDir } from "../scopes.js";
+import { contextPublicTargets, isRootContext, joinPosix, normalizeExports, pkgDir } from "../../scopes.js";
 import {
   allowedWorkspacePolicies,
   complementEntities,
@@ -8,9 +8,9 @@ import {
   scopeWorkspaceRestrictions,
   subpathEntity,
   subpathsOfDep
-} from "./workspace-policies.js";
+} from "./workspace.js";
 
-const NODE_BUILTINS = [{ module: { origin: "core" } }, { module: { origin: "external", source: "node:*" } }];
+const nodeBuiltins = () => [{ module: { origin: "core" } }, { module: { origin: "external", source: "node:*" } }];
 // Extglob matches element types with zero or more `/` segments (e.g. `integrations/feed`) without matching sibling packages.
 const anyPkgElement = (pkgName) => `${pkgName}:?(**/)*`;
 
@@ -53,7 +53,7 @@ function forbiddenPolicies(manifestPath, packageNames, pkgName, fromAny) {
   return [
     {
       from: fromAny,
-      disallow: { to: NODE_BUILTINS },
+      disallow: { to: nodeBuiltins() },
       message: "[node-builtin] Node built-ins belong behind the declared IO boundaries"
     },
     {
@@ -97,7 +97,7 @@ function allowedPoliciesForScope(manifest, scopes, pkgName, pkgRule, scope) {
   );
   const policies = [];
   if (scope.nodeBuiltins) {
-    policies.push({ from, allow: { to: NODE_BUILTINS } });
+    policies.push({ from, allow: { to: nodeBuiltins() } });
   }
   if (scope.imports.length > 0) {
     policies.push({

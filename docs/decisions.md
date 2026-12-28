@@ -428,8 +428,8 @@ the manifest schema and tag table.
   import access); `checkManifest(manifest, { ignoreFolders })` excludes non-library workspace folders (e.g. `apps/*`,
   `infra/*`) while rejecting declared matches and unused patterns; `"private": true` packages may back `external`
   with `devDependencies` (matching `dependsOn`); `AreaRule.path` is optional on `areas.entry` when `entries` is set;
-  `policies.js` matches package elements with `${pkgName}:?(**/)*` so context/area keys containing `/` work and uses
-  `file: { path: null }` for `[unresolved]` so local escapes report `[relative-escape]`; `regions.js` and `scopes.js`
+  `lint/policies/package.js` matches package elements with `${pkgName}:?(**/)*` so context/area keys containing `/` work and uses
+  `file: { path: null }` for `[unresolved]` so local escapes report `[relative-escape]`; `lint/rules/regions.js` and `scopes.js`
   expand braces and strip brace groups from literal lengths so brace-expanded layer paths cannot outrank concrete
   subpaths; `cases.js` resolves `vite-plus` from `runCwd`, `copy`, `root`, and `import.meta.url` for monorepos where
   `vite-plus` is not installed at the workspace root; `package.json#files` includes `docs` so `docs/boundaries.md`

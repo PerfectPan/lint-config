@@ -1,6 +1,7 @@
+import { builtinModules } from "node:module";
 import { matchesGlob } from "node:path";
 
-import { normalizeExports, normalizeSubpath } from "../scopes.js";
+import { normalizeExports, normalizeSubpath } from "../../scopes.js";
 
 export const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -43,6 +44,11 @@ function declaredWildcardCandidates(manifest, pinned, specRegex) {
   for (const key of Object.keys(pinned)) {
     consider(key);
   }
+  for (const mod of builtinModules) {
+    const bare = mod.startsWith("node:") ? mod.slice(5) : mod;
+    consider(bare);
+    consider(`node:${bare}`);
+  }
   return [...candidates].toSorted((a, b) => a.localeCompare(b));
 }
 
@@ -57,7 +63,9 @@ function wildcardBlockedPatterns(manifest, pinned, specifier, allowed, message) 
   for (const candidate of declaredWildcardCandidates(manifest, pinned, specRegex)) {
     if (
       allowed.has(candidate) ||
-      allowedMatches.some((entry) => !entry.includes("*") && candidate.startsWith(`${entry}/`))
+      allowedMatches.some((entry) =>
+        entry.includes("*") ? wildcardPinnedRegex(entry).test(candidate) : candidate.startsWith(`${entry}/`)
+      )
     ) {
       continue;
     }

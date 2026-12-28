@@ -6,24 +6,90 @@ export function readJson(path) {
 }
 
 function parseInlineList(raw) {
-  return raw
-    .split(",")
-    .map((item) => item.trim().replace(/^(['"])(.*)\1$/, "$2"))
-    .filter((item) => item !== "");
+  const items = [];
+  let current = "";
+  let quote = undefined;
+  let braceDepth = 0;
+  for (const ch of raw) {
+    if (quote !== undefined) {
+      current += ch;
+      if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+    } else if (ch === "{") {
+      braceDepth += 1;
+      current += ch;
+    } else if (ch === "}") {
+      braceDepth = Math.max(0, braceDepth - 1);
+      current += ch;
+    } else if (ch === "," && braceDepth === 0) {
+      items.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  items.push(current);
+  return items.map((item) => item.trim().replace(/^(['"])(.*)\1$/, "$2")).filter((item) => item !== "");
+}
+
+function findFlowClose(text) {
+  let quote = undefined;
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote !== undefined) {
+      if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "[") {
+      depth += 1;
+    } else if (ch === "]") {
+      if (depth === 0) {
+        return i;
+      }
+      depth -= 1;
+    }
+  }
+  return -1;
 }
 
 function parsePnpmWorkspaceGlobs(text) {
   const globs = [];
   let inPackages = false;
+  let flowBuffer = undefined;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.replace(/\s+#.*$/, "").trimEnd();
     if (line.trim() === "" || line.trim().startsWith("#")) {
       continue;
     }
+    if (flowBuffer !== undefined) {
+      flowBuffer += `,${line.trim()}`;
+      const end = findFlowClose(flowBuffer);
+      if (end >= 0) {
+        return parseInlineList(flowBuffer.slice(0, end));
+      }
+      continue;
+    }
     if (!inPackages) {
-      const inlineMatch = /^packages\s*:\s*\[(.*)\]\s*$/.exec(line);
-      if (inlineMatch !== null) {
-        return parseInlineList(inlineMatch[1]);
+      const flowStart = /^packages\s*:\s*\[(.*)$/.exec(line);
+      if (flowStart !== null) {
+        const rest = flowStart[1];
+        const end = findFlowClose(rest);
+        if (end >= 0) {
+          return parseInlineList(rest.slice(0, end));
+        }
+        flowBuffer = rest;
+        continue;
       }
       if (/^packages\s*:\s*$/.test(line)) {
         inPackages = true;
@@ -47,11 +113,12 @@ function parsePnpmWorkspaceGlobs(text) {
 function expandWorkspaceGlobs(root, patterns) {
   const positives = patterns.filter((pattern) => !pattern.startsWith("!"));
   const negatives = patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1));
+  const cleanNegatives = negatives.map((pattern) => pattern.replaceAll("\\", "/").replace(/\/+$/, ""));
   const dirs = new Set();
   for (const pattern of positives) {
     const cleanPattern = pattern.replaceAll("\\", "/").replace(/\/+$/, "");
-    if (cleanPattern === "." || cleanPattern === "./") {
-      if (!negatives.includes(".") && !negatives.includes("./") && existsSync(join(root, "package.json"))) {
+    if (cleanPattern === ".") {
+      if (!cleanNegatives.includes(".") && existsSync(join(root, "package.json"))) {
         dirs.add(".");
       }
       continue;
@@ -68,9 +135,9 @@ function expandWorkspaceGlobs(root, patterns) {
   }
   return [...dirs]
     .toSorted((left, right) => left.localeCompare(right))
-    .map((folder) => {
+    .flatMap((folder) => {
       const manifest = readJson(join(root, folder, "package.json"));
-      return { name: manifest.name, folder };
+      return manifest.name === undefined ? [] : [{ name: manifest.name, folder }];
     });
 }
 

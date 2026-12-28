@@ -1,4 +1,4 @@
-import { normalizeExports, normalizeHiddenEntry, normalizeSubpath, normalizeWorkspaceGrant } from "../scopes.js";
+import { normalizeExports, normalizeHiddenEntry, normalizeSubpath, normalizeWorkspaceGrant } from "../../scopes.js";
 
 export const externalEntity = (module = {}) => ({ module: { origin: "external", ...module } });
 export const subpathEntity = (pkgName, subpath) =>

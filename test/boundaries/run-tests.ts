@@ -17,6 +17,7 @@ import { testAdoptionRegressions } from "./suites/adoption-regressions.ts";
 import { manifest } from "./manifest.ts";
 import { testModelExtensions } from "./suites/model-extensions.ts";
 import { testReviewRegressions } from "./suites/review-regressions.ts";
+import { testWildcardAndWorkspaceRegressions } from "./suites/wildcard-and-workspace-regressions.ts";
 import { dependencyCases } from "./suites/dependency-cases.ts";
 import { ruleCases } from "./suites/rule-cases.ts";
 import viteConfig from "./vite.config.ts";
@@ -366,6 +367,7 @@ async function main(): Promise<void> {
 
   await testModelExtensions(manifest.root);
   await testAdoptionRegressions(manifest.root);
+  await testWildcardAndWorkspaceRegressions();
   await testRunnerErrorPaths();
 }
 

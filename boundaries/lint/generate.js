@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { ADDITIONAL_DEPENDENCY_NODES } from "./dependency-nodes.js";
-import { policiesOfPackage } from "./policies.js";
-import { buildRuleOverrides, dependencyOverride } from "./rules.js";
+import { policiesOfPackage } from "./policies/package.js";
+import { buildRuleOverrides, dependencyOverride } from "./rules/overrides.js";
 import { TEST_FILES, buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "../scopes.js";
 
 // Resolve optional peers from the consumer root first (needed under workspace links where this package sits outside

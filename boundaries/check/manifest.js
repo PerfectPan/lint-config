@@ -321,21 +321,22 @@ function checkPackage(pkgName, pkgRule, manifest, scopes, problems) {
 }
 
 function checkWorkspaceMembers(manifest, ignoreFolders, problems) {
-  const matchers = ignoreFolders.map((pattern) => ({
-    pattern,
-    norm: pkgDir(pattern).replace(/(?:\/\*\*)+$/, ""),
-    matched: false
-  }));
+  const matchers = ignoreFolders.map((pattern) => {
+    const clean = pattern.replaceAll("\\", "/").replace(/\/+$/, "");
+    const norm = pkgDir(pattern).replace(/(?:\/\*\*)+$/, "");
+    return { pattern, norm, isRoot: clean === "." || clean === "./", matched: false };
+  });
   for (const { name, folder } of discoverWorkspacePackages(manifest.root)) {
     const normFolder = pkgDir(folder);
     let ignored = false;
     for (const entry of matchers) {
-      if (
-        entry.norm !== "" &&
-        (matchesGlob(normFolder, entry.norm) ||
-          matchesGlob(normFolder, `${entry.norm}/**`) ||
-          normFolder === entry.norm)
-      ) {
+      const matches = entry.isRoot
+        ? normFolder === ""
+        : entry.norm !== "" &&
+          (normFolder === entry.norm ||
+            matchesGlob(normFolder, entry.norm) ||
+            matchesGlob(normFolder, `${entry.norm}/**`));
+      if (matches) {
         entry.matched = true;
         ignored = true;
       }

@@ -1,8 +1,9 @@
 import { matchesGlob } from "node:path";
 
-import { entryFileOf, pkgSrc, scopeOf } from "../scopes.js";
+import { entryFileOf, pkgSrc, scopeOf } from "../../scopes.js";
 
-const isExactFile = (pattern) => !/[*?[\]{}]/.test(pattern);
+const hasGlob = (value) => /[*?[\]{}]/.test(value);
+const isExactFile = (pattern) => !hasGlob(pattern);
 const wildcardCount = (pattern) => (pattern.match(/[*?[\]{}]/g) ?? []).length;
 
 function expandBraces(pattern) {
@@ -116,10 +117,10 @@ function intersectSegment(a, b) {
   if (b === "*") {
     return a;
   }
-  if (!a.includes("*")) {
+  if (!hasGlob(a)) {
     return a;
   }
-  if (!b.includes("*")) {
+  if (!hasGlob(b)) {
     return b;
   }
   return a.replaceAll("*", "").length >= b.replaceAll("*", "").length ? a : b;
@@ -214,6 +215,33 @@ function doubleStarSplits(glob) {
   return splits;
 }
 
+function addGlobstarDirIntersections(out, prefixSegs, dirSegs, globstarIdx, tail) {
+  const head = intersectPrefix(prefixSegs.slice(0, globstarIdx), dirSegs.slice(0, globstarIdx));
+  if (head === undefined) {
+    return;
+  }
+  if (prefixSegs.length <= globstarIdx) {
+    out.add(`${[...head, ...dirSegs.slice(globstarIdx)].join("/")}/**/${tail}`);
+    return;
+  }
+  const extra = prefixSegs.slice(globstarIdx);
+  const dirAfter = dirSegs.slice(globstarIdx + 1);
+  out.add(`${[...head, ...extra, "**", ...dirAfter].join("/")}/**/${tail}`);
+  const maxOverlap = Math.min(extra.length, dirAfter.length);
+  for (let k = 1; k <= maxOverlap; k += 1) {
+    const extraSuffix = extra.slice(-k);
+    const dirPrefix = dirAfter.slice(0, k);
+    if (
+      extraSuffix.every(
+        (seg, idx) => seg !== "**" && dirPrefix[idx] !== "**" && segmentsCompatible(seg, dirPrefix[idx])
+      )
+    ) {
+      const merged = extraSuffix.map((seg, idx) => intersectSegment(seg, dirPrefix[idx]));
+      out.add(`${[...head, ...extra.slice(0, -k), ...merged, ...dirAfter.slice(k)].join("/")}/**/${tail}`);
+    }
+  }
+}
+
 function addDoubleStarForDir(out, glob, splits, dir, scopes) {
   const dirSegs = dir.split("/");
   const dirHasGlobstar = dirSegs.includes("**");
@@ -238,13 +266,7 @@ function addDoubleStarForDir(out, glob, splits, dir, scopes) {
       }
       continue;
     }
-    const globstarIdx = dirSegs.indexOf("**");
-    if (prefixSegs.length <= globstarIdx) {
-      const head = intersectPrefix(prefixSegs, dirSegs.slice(0, globstarIdx));
-      if (head !== undefined) {
-        out.add(`${[...head, ...dirSegs.slice(globstarIdx)].join("/")}/**/${tail}`);
-      }
-    }
+    addGlobstarDirIntersections(out, prefixSegs, dirSegs, dirSegs.indexOf("**"), tail);
   }
 }
 

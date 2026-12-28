@@ -1,7 +1,7 @@
-import { INLINE_TYPE_EXPORT, INLINE_TYPE_IMPORT } from "./dependency-nodes.js";
+import { INLINE_TYPE_EXPORT, INLINE_TYPE_IMPORT } from "../dependency-nodes.js";
 import { bannedPinnedPatterns, escapeRegExp, matchesAnyPath } from "./pinned.js";
 import { representative, ruleRegions } from "./regions.js";
-import { TEST_FILES, declarationFilesOf, nonTsSourceFilesOf, pkgDir, scopeOf, sourceFilesOf } from "../scopes.js";
+import { TEST_FILES, declarationFilesOf, nonTsSourceFilesOf, pkgDir, scopeOf, sourceFilesOf } from "../../scopes.js";
 
 function matchesRuleScope(probe, sourceScope, ruleScope) {
   if (

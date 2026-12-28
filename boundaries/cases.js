@@ -353,8 +353,8 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts",
               undo.push(() => writeFileSync(absFile, original));
             } else {
               const created = mkdirSync(dirname(absFile), { recursive: true });
-              writeFileSync(absFile, `${entry.source}\n`);
               undo.push(() => rmSync(created ?? absFile, { recursive: true, force: true }));
+              writeFileSync(absFile, `${entry.source}\n`);
             }
           }
           const files = batch.map(({ entry }) => (perPackage ? relPathOf(entry) : caseFilePath(entry)));
