@@ -1,0 +1,10 @@
+{
+  "extends": "@perfectpan/lint-config/tsconfig/bundler.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": [
+    "../vite.config.ts",
+    "../doc-translations-script.ts",
+    "../vite-config-policy-script.ts",
+    "../unknown-data-script.ts"
+  ]
+}

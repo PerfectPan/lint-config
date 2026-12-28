@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs the consumer fixture in test/consumer against the shared configs.
+# Runs the consumer fixture in test/fixtures/consumer against the shared configs.
 # Each negative case must fail with a specific diagnostic, so a config that silently
 # stops applying (for example a broken `extends`) cannot pass by accident.
 set -euo pipefail
 
-cd "$(dirname "$0")/../test/consumer"
+cd "$(dirname "$0")/../test/fixtures/consumer"
 bin=./node_modules/.bin
 failures=0
 
@@ -62,6 +62,8 @@ check_lint() {
   expect_pass "$label: test nesting deeper than 4" "$@" tmp/deep-nesting.test.ts
   expect_fail "$label: conditional empty-object spread (ternary)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-ternary.ts
   expect_fail "$label: conditional object spread (&&)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-logical.ts
+  expect_fail "$label: unsafe type assertion" "no-unsafe-type-assertion" "$@" invalid/unsafe-type-assertion.ts
+  expect_pass "$label: test unsafe type assertion" "$@" tmp/unsafe-type-assertion.test.ts
   expect_fail "$label: orphan colocated test under src/" "lint-config(no-orphan-colocated-test)" "$@" tmp/src/orphan.test.ts
   expect_pass "$label: fixture test under test/.../src/ is excluded" "$@" tmp/test/fixtures/src/fixture.test.ts
   expect_fail "$label: two components in one .tsx" "react(no-multi-comp)" "$@" invalid/two-components.tsx
@@ -73,10 +75,9 @@ check_lint() {
 check_react_override() {
   node --input-type=module -e '
     import { execFileSync } from "node:child_process";
-    import { readFileSync } from "node:fs";
+    import { lint } from "@perfectpan/lint-config/vite-plus";
 
-    const config = JSON.parse(readFileSync("node_modules/@perfectpan/lint-config/oxlint.json", "utf8"));
-    const { rules } = config.overrides.find((override) => override.plugins?.includes("react"));
+    const { rules } = lint.overrides.find((override) => override.plugins?.includes("react"));
     const listed = JSON.parse(execFileSync("node_modules/.bin/oxlint", ["--rules", "-f", "json"], { encoding: "utf8" }));
     const missing = listed
       .filter(({ scope, value }) => scope === "react" && value !== "no-multi-comp")
@@ -113,6 +114,25 @@ check_define_lint_switches() {
   '
 }
 
+check_removed_exports() {
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+
+    await assert.rejects(
+      () => import("@perfectpan/lint-config/oxlint.json", { with: { type: "json" } }),
+      { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }
+    );
+    await assert.rejects(
+      () => import("@perfectpan/lint-config/oxfmt.json", { with: { type: "json" } }),
+      { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }
+    );
+    const policy = await import("@perfectpan/lint-config/vite-config-policy");
+    assert.equal("runViteConfigPolicy" in policy, false);
+    const boundaries = await import("@perfectpan/lint-config/boundaries");
+    assert.equal("diffBoundaryLint" in boundaries, false);
+  '
+}
+
 # Generated fixtures under tmp/ so the committed tree stays short.
 mkdir -p tmp/src tmp/test/fixtures/src
 for i in $(seq 1 401); do
@@ -140,15 +160,19 @@ cp tmp/long-function.ts tmp/long-function.test.ts
 
 cp invalid/deep-nesting.ts tmp/deep-nesting.test.ts
 cp invalid/complexity.ts tmp/complexity.test.ts
+cp invalid/unsafe-type-assertion.ts tmp/unsafe-type-assertion.test.ts
 printf 'export const orphanTest = true;\n' >tmp/src/orphan.test.ts
 printf 'export const fixtureTest = true;\n' >tmp/test/fixtures/src/fixture.test.ts
 
-check_lint "oxlint .oxlintrc.json extends" "$bin/oxlint" -c oxlintrc.json
-check_lint "oxlint oxlint.config.ts extends" "$bin/oxlint" -c oxlint-package.config.ts
 check_lint "vite-plus lint" "$bin/vp" lint
+printf '%s\n' '{"extends":["../../../../oxlint.json"],"jsPlugins":["../../../../oxlint-plugin.js"],"rules":{"lint-config/no-empty-object-branch":"error"}}' >tmp/empty-obj-oxlint.json
+expect_pass "vite-plus lint: empty-object branch off by default" "$bin/vp" lint invalid/empty-object-branch.ts
+expect_fail "oxlint: opt-in no-empty-object-branch rejects ternary empty object" "lint-config(no-empty-object-branch)" "$bin/oxlint" -c tmp/empty-obj-oxlint.json invalid/empty-object-branch.ts
+expect_pass "oxlint: opt-in no-empty-object-branch passes clean source" "$bin/oxlint" -c tmp/empty-obj-oxlint.json src
 expect_pass "react override turns off every react rule except no-multi-comp" check_react_override
+expect_pass "removed exports stay unexported" check_removed_exports
 
-# defineLint's tailwind and shadcn checks run only through vite-plus, where test/consumer/vite.config.ts enables them.
+# defineLint's tailwind and shadcn checks run only through vite-plus, where test/fixtures/consumer/vite.config.ts enables them.
 expect_pass "tailwind: theme tokens and allowed arbitrary values" "$bin/vp" lint tailwind/badge.tsx
 expect_fail "tailwind: unknown class" "better-tailwindcss(no-unknown-classes)" "$bin/vp" lint tailwind/invalid/unknown-class.tsx
 expect_fail "tailwind: concatenated class" "better-tailwindcss(no-concatenated-classes)" "$bin/vp" lint tailwind/invalid/concatenated-class.tsx
@@ -162,27 +186,32 @@ expect_fail "shadcn: Radix primitive outside components/ui" "eslint(no-restricte
 expect_fail "shadcn: repository's own import restriction still applies" "node:fs" "$bin/vp" lint shadcn/invalid/local-restricted-import.tsx
 expect_pass "defineLint: tailwind and shadcn off by default, literalValues switch" check_define_lint_switches
 
-expect_pass "oxfmt shared json" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check src
-expect_pass "oxfmt oxfmt.config.ts" "$bin/oxfmt" -c oxfmt-package.config.ts --check src
 expect_pass "vite-plus fmt" "$bin/vp" fmt --check src
 expect_fail "oxfmt defaults differ from fixture" "Format issues found" "$bin/oxfmt" -c oxfmt-defaults.json --check src
 
 # Release tools write CHANGELOG.*, and @changesets/changelog-github indents the blank lines of a multi-paragraph
-# summary. The shared ignore skips it at any depth below a repository config that spreads fmt; ignore patterns
-# resolve from the config file's directory, so pointing -c at the shared file does not skip it.
+# summary. The shared ignore skips it at any depth below a repository config that spreads fmt.
 expect_fail "oxfmt defaults: changelog fixture is unformatted" "Format issues found" "$bin/oxfmt" -c oxfmt-defaults.json --check changelog
 expect_pass "vite-plus fmt: skips CHANGELOG.md at any depth" "$bin/vp" fmt --check changelog
-expect_pass "oxfmt oxfmt.config.ts: skips CHANGELOG.md at any depth" "$bin/oxfmt" -c oxfmt-package.config.ts --check changelog
-expect_fail "oxfmt shared json: ignore does not reach the repository" "Format issues found" "$bin/oxfmt" -c node_modules/@perfectpan/lint-config/oxfmt.json --check changelog
 
 for variant in base node bundler; do
   expect_pass "tsc tsconfig/$variant.json" "$bin/tsc" -p "tsc/$variant.json"
   expect_fail "tsc tsconfig/$variant.json strict flags" "TS2532" "$bin/tsc" -p "tsc/$variant.strict.json"
 done
+expect_pass "tsc tsconfig/exact-optional.json" "$bin/tsc" -p tsc/exact-optional.json
+expect_fail "tsc tsconfig/exact-optional.json strict flags" "TS2375" "$bin/tsc" -p tsc/exact-optional.strict.json
 
-expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy)" "$bin/tsc" -p tsc/config-files.json
-expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../doc-translations/doc-translations.test.mjs
-expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, allowOverrides, and CLI" node --test ../vite-config-policy/vite-config-policy.test.mjs
+expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy, unknown-data)" "$bin/tsc" -p tsc/config-files.json
+expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../../doc-translations/doc-translations.test.mjs
+expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, boundaries, and allowOverrides" node --test ../../vite-config-policy/vite-config-policy.test.mjs
+expect_pass "unknown-data: clean consumer sources pass (TS 7)" node --input-type=module -e 'import assert from "node:assert/strict"; import { checkUnknownData } from "@perfectpan/lint-config/unknown-data"; const r = await checkUnknownData({ tsconfigs: ["tsc/node.json"] }); assert.ok(r.files.length > 0); assert.deepEqual(r.problems, []);'
+expect_pass "unknown-data: unit and directive suite" node --test ../../unknown-data/unknown-data.test.mjs
+
+# The boundaries fixture: exercises @perfectpan/lint-config/boundaries (types, generator, checkManifest,
+# missingBoundaryRules and createCaseRunner across every tag and context kind).
+expect_pass "boundaries: tsc fixture config and test script" sh -c 'cd ../boundaries && ./node_modules/.bin/tsc --noEmit -p tsconfig.json'
+expect_pass "boundaries: vp lint clean fixture" sh -c 'cd ../boundaries && ./node_modules/.bin/vp lint'
+expect_pass "boundaries: checkManifest, missingBoundaryRules and createCaseRunner lint cases" node ../../boundaries/run-tests.ts
 
 # The quality fixture: the two jscpd profiles and the shared Knip policy, each proven against real scans
 # with consumer-owned roots and ignores. Reports live under the gitignored tmp/ tree and are removed even
@@ -208,11 +237,11 @@ expect_pass "jscpd audit: a normalized scan is not a gate" "$qbin/jscpd" --confi
 expect_pass "jscpd audit: the renamed pair is a distinct kind" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd-audit.json renamed --output "$QUALITY_TMP/audit-renamed"
 expect_pass "jscpd audit: the mixed scan is not a gate" "$qbin/jscpd" --config node_modules/@perfectpan/lint-config/jscpd-audit.json src ast-similar --output "$QUALITY_TMP/audit-src-ast"
 expect_pass "jscpd audit: the path-free config reads from another working directory" sh -c 'cd src && ../node_modules/.bin/jscpd --config ../node_modules/@perfectpan/lint-config/jscpd-audit.json . --output ../'"$QUALITY_TMP"'/audit-cwd'
-expect_pass "jscpd audit: an isolated config without similarity is written" node no-similarity-config.mjs "$QUALITY_TMP/no-similarity.json"
+expect_pass "jscpd audit: an isolated config without similarity is written" node ../../quality/no-similarity-config.mjs "$QUALITY_TMP/no-similarity.json"
 expect_pass "jscpd audit: the similarity-less config reports nothing" "$qbin/jscpd" --config "$QUALITY_TMP/no-similarity.json" ast-similar --output "$QUALITY_TMP/audit-no-similarity"
-expect_pass "jscpd audit: pair, kind and behaviour assertions" node audit-kinds.mjs "$QUALITY_TMP"
+expect_pass "jscpd audit: pair, kind and behaviour assertions" node ../../quality/audit-kinds.mjs "$QUALITY_TMP"
 
-expect_pass "knip: ordinary vs production vs strict assertions" node knip-modes.mjs
+expect_pass "knip: ordinary vs production vs strict assertions" node ../../quality/knip-modes.mjs
 expect_pass "knip: reachable sources pass" sh -c 'cd knip-clean && ../node_modules/.bin/knip'
 expect_fail "knip: a configuration hint fails under the shared policy" "Configuration hints" sh -c 'cd knip-hints && ../node_modules/.bin/knip'
 expect_pass "published declarations compose: KnipConfig" ../consumer/node_modules/.bin/tsc -p tsc/tsconfig.json

@@ -13,6 +13,8 @@ const WRAPPED_EXPRESSION_TYPES = new Set([
 
 const CONDITIONAL_SPREAD_MESSAGE =
   "Avoid conditional object spread to omit undefined keys. Assign `T | undefined` directly on internal objects, or use a shared `omitUndefined` helper at serialized/external boundaries.";
+const EMPTY_OBJECT_BRANCH_MESSAGE =
+  "Avoid conditional expressions with an empty-object branch. Assign `T | undefined` directly on internal objects, or pass the full literal through an `omitUndefined` / `definedFields` helper at external boundaries.";
 
 function unwrapExpression(node) {
   let current = node;
@@ -98,6 +100,23 @@ export default {
               comparesWithUndefined(arg.left)
             ) {
               context.report({ node: arg, message: CONDITIONAL_SPREAD_MESSAGE });
+            }
+          }
+        };
+      }
+    },
+    "no-empty-object-branch": {
+      meta: {
+        type: "suggestion",
+        docs: {
+          description: "Disallow conditional expressions with an empty-object branch."
+        }
+      },
+      create(context) {
+        return {
+          ConditionalExpression(node) {
+            if (isEmptyObjectExpression(node.consequent) || isEmptyObjectExpression(node.alternate)) {
+              context.report({ node, message: EMPTY_OBJECT_BRANCH_MESSAGE });
             }
           }
         };

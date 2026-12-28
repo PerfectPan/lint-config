@@ -14,13 +14,12 @@
   },
   "type": "module",
   "exports": {
-    "./oxlint.json": "./oxlint.json",
-    "./oxfmt.json": "./oxfmt.json",
     "./jscpd.json": "./jscpd.json",
     "./jscpd-audit.json": "./jscpd-audit.json",
     "./tsconfig/base.json": "./tsconfig/base.json",
     "./tsconfig/node.json": "./tsconfig/node.json",
     "./tsconfig/bundler.json": "./tsconfig/bundler.json",
+    "./tsconfig/exact-optional.json": "./tsconfig/exact-optional.json",
     "./knip": {
       "types": "./knip.d.ts",
       "default": "./knip.js"
@@ -36,6 +35,14 @@
     "./vite-config-policy": {
       "types": "./vite-config-policy/index.d.ts",
       "default": "./vite-config-policy/index.js"
+    },
+    "./boundaries": {
+      "types": "./boundaries/index.d.ts",
+      "default": "./boundaries/index.js"
+    },
+    "./unknown-data": {
+      "types": "./unknown-data/index.d.ts",
+      "default": "./unknown-data/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -54,25 +61,41 @@
     "vite-plus.js",
     "vite-plus.d.ts",
     "vite-config-policy",
+    "boundaries",
+    "unknown-data",
+    "docs",
     "tailwind",
     "shadcn"
   ],
   "scripts": {
     "test": "./scripts/self-test.sh",
-    "test:floors": "pnpm -C test/floors install --no-frozen-lockfile && ./scripts/floors-test.sh"
+    "test:floors": "pnpm -C test/fixtures/floors install --no-frozen-lockfile && ./scripts/floors-test.sh"
   },
   "peerDependencies": {
+    "eslint": ">=10.0.0",
+    "eslint-import-resolver-typescript": ">=4.4.5",
     "eslint-plugin-better-tailwindcss": ">=4.10.0",
+    "eslint-plugin-boundaries": ">=7.4.5",
     "jscpd": ">=5.4.2 <6",
     "knip": ">=6.45.1 <7",
     "oxfmt": ">=0.57.0",
     "oxlint": ">=1.79.0",
+    "oxlint-plugin-eslint": ">=1.94.0",
     "oxlint-tsgolint": ">=0.24.0",
     "typescript": ">=6.0.2",
     "vite-plus": ">=0.2.4"
   },
   "peerDependenciesMeta": {
+    "eslint": {
+      "optional": true
+    },
+    "eslint-import-resolver-typescript": {
+      "optional": true
+    },
     "eslint-plugin-better-tailwindcss": {
+      "optional": true
+    },
+    "eslint-plugin-boundaries": {
       "optional": true
     },
     "jscpd": {
@@ -85,6 +108,9 @@
       "optional": true
     },
     "oxlint": {
+      "optional": true
+    },
+    "oxlint-plugin-eslint": {
       "optional": true
     },
     "oxlint-tsgolint": {

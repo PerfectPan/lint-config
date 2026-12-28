@@ -13,7 +13,6 @@ import { checkLint, checkPatterns, checkSection, isObj, normPattern } from "./li
 // weaken the reference it is checked against.
 const BASELINE_FMT = structuredClone(fmt);
 
-const USAGE = "usage: vite-config-policy";
 const DEFAULT_IGNORE_DIRS = new Set(["node_modules", ".git", "dist", "coverage"]);
 const STANDALONE_RE =
   /^(?:\.oxlintrc(?:\..+)?|oxlint\.config\..+|\.oxfmtrc(?:\..+)?|oxfmt\.config\..+|\.eslintrc(?:\..+)?|eslint\.config\..+|\.eslintignore|\.prettierrc(?:\..+)?|prettier\.config\..+|\.prettierignore)$/u;
@@ -175,22 +174,4 @@ async function checkViteConfigPolicy(options = {}) {
   return { configs: checked, problems };
 }
 
-async function runViteConfigPolicy(options, argv = process.argv.slice(2)) {
-  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
-    console.log(USAGE);
-    return 0;
-  }
-  if (argv.length > 0) {
-    console.error(USAGE);
-    return 2;
-  }
-  const { configs, problems } = await checkViteConfigPolicy(options);
-  if (problems.length > 0) {
-    console.error(["vite-config-policy: failed", ...problems.map((p) => `  - ${p}`)].join("\n"));
-    return 1;
-  }
-  console.log(`vite-config-policy: ok (${configs.length} config${configs.length === 1 ? "" : "s"})`);
-  return 0;
-}
-
-export { checkViteConfigPolicy, runViteConfigPolicy };
+export { checkViteConfigPolicy };

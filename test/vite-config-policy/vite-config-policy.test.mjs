@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { checkViteConfigPolicy, runViteConfigPolicy } from "../../vite-config-policy/index.js";
+import { checkViteConfigPolicy } from "../../vite-config-policy/index.js";
 import { defineLint, fmt, lint } from "../../vite-plus.js";
 
 const vitePlusUrl = pathToFileURL(resolve(import.meta.dirname, "../../vite-plus.js")).href;
@@ -344,16 +344,10 @@ describe("checkViteConfigPolicy", () => {
     });
     assert.deepEqual(result.problems, []);
   });
-});
 
-describe("runViteConfigPolicy", () => {
-  it("handles --help, -h, unexpected args, clean pass, and failure exit codes", async () => {
-    const root = makeRepo({ "vite.config.ts": "" });
-    assert.equal(await runViteConfigPolicy({ root }, ["--help"]), 0);
-    assert.equal(await runViteConfigPolicy({ root }, ["-h"]), 0);
-    assert.equal(await runViteConfigPolicy({ root }, ["--unknown"]), 2);
-    assert.equal(await runViteConfigPolicy({ root, loadConfig: async () => cleanConfig() }, []), 0);
-    assert.equal(await runViteConfigPolicy({ root, loadConfig: async () => ({}) }, []), 1);
+  it("does not export runViteConfigPolicy", async () => {
+    const mod = await import("../../vite-config-policy/index.js");
+    assert.equal("runViteConfigPolicy" in mod, false);
   });
 });
 
@@ -372,6 +366,7 @@ describe("checkViteConfigPolicy security regressions", () => {
       "@typescript-eslint/no-use-before-define",
       "@typescript-eslint/eslint-plugin/no-unused-vars",
       "typescript/no-unnecessary-condition",
+      "typescript/no-unsafe-type-assertion",
       "typescript/no-unused-vars",
       "typescript_eslint/no-unused-vars",
       "eslint-plugin-eslint/complexity",
@@ -673,6 +668,95 @@ describe("checkViteConfigPolicy security regressions", () => {
     assert.ok(
       !result.problems.some((problem) => problem.includes("ignored/.eslintrc.json")),
       "must not fall back to walkDirectory and bypass .gitignore"
+    );
+  });
+
+  it("validates boundaries alone, shadcn + boundaries combined, and rejects overrides after boundaries", async () => {
+    const root = makeRepo({ "vite.config.ts": "" });
+    const shadcn = { ui: ["src/components/ui/*.tsx"], elements: ["button"] };
+    const boundaries = {
+      root,
+      manifestPath: "boundaries.ts",
+      packages: {
+        app: {
+          folder: ".",
+          external: [],
+          dependsOn: [],
+          contexts: {
+            orders: { kind: "business", dependsOn: [] }
+          }
+        }
+      },
+      layers: {
+        domain: {
+          path: "domain",
+          imports: ["domain"],
+          external: false,
+          workspace: "none",
+          upstream: "type",
+          nodeBuiltins: false
+        }
+      },
+      kinds: { business: ["domain"] }
+    };
+
+    const aloneCfg = { fmt: structuredClone(fmt), lint: defineLint({ boundaries }) };
+    const aloneResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => aloneCfg
+    });
+    assert.deepEqual(aloneResult.problems, []);
+
+    const comboCfg = { fmt: structuredClone(fmt), lint: defineLint({ shadcn, boundaries }) };
+    const comboResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { shadcn, boundaries } } },
+      loadConfig: async () => comboCfg
+    });
+    assert.deepEqual(comboResult.problems, []);
+
+    const afterCfg = structuredClone(aloneCfg);
+    afterCfg.lint.overrides.push({
+      files: ["src/orders/domain/x.ts"],
+      rules: { "import/no-nodejs-modules": "off" }
+    });
+    const afterResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => afterCfg
+    });
+    hasProblem(afterResult.problems, "must match generated boundary overrides at the tail");
+
+    const extraSettingCfg = {
+      fmt: structuredClone(fmt),
+      lint: defineLint({
+        boundaries,
+        settings: { "boundaries/ignore": ["**/*.ts"], "boundaries/include": [] }
+      })
+    };
+    const extraSettingResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => extraSettingCfg
+    });
+    hasProblem(extraSettingResult.problems, 'lint.settings["boundaries/ignore"] is not allowed');
+    hasProblem(extraSettingResult.problems, 'lint.settings["boundaries/include"] is not allowed');
+
+    const missingPluginAndSettingCfg = structuredClone(aloneCfg);
+    missingPluginAndSettingCfg.lint.jsPlugins = missingPluginAndSettingCfg.lint.jsPlugins.filter(
+      (plugin) => !(typeof plugin === "object" && plugin.name === "boundaries")
+    );
+    missingPluginAndSettingCfg.lint.settings["boundaries/legacy-templates"] = true;
+    const missingPluginAndSettingResult = await checkViteConfigPolicy({
+      root,
+      configs: { "vite.config.ts": { fmt: true, lint: { boundaries } } },
+      loadConfig: async () => missingPluginAndSettingCfg
+    });
+    hasProblem(missingPluginAndSettingResult.problems, "lint.jsPlugins is missing boundary plugin");
+    hasProblem(
+      missingPluginAndSettingResult.problems,
+      'lint.settings["boundaries/legacy-templates"] must match generated boundary settings'
     );
   });
 });

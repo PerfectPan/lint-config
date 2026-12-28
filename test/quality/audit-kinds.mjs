@@ -1,6 +1,6 @@
 // Reads the three audit reports the self-test wrote and asserts the intended pairs: the exact pair
 // as kind exact, the renamed pair as kind renamed, the AST-only near-miss pair as a single
-// similar/ast finding, and the behaviourally different pair absent. Run from test/quality with the
+// similar/ast finding, and the behaviourally different pair absent. Run from test/fixtures/quality with the
 // temporary report directory as the first argument.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

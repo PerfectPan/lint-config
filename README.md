@@ -17,22 +17,24 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 
 ## Files
 
-| Export                                          | What it is                                                                   |
-| ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| `@perfectpan/lint-config/oxlint.json`           | oxlint base config: plugins, categories, options, rules and overrides        |
-| `@perfectpan/lint-config/oxfmt.json`            | oxfmt options and the ignore for generated `CHANGELOG.*` files               |
-| `@perfectpan/lint-config/jscpd.json`            | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0) |
-| `@perfectpan/lint-config/jscpd-audit.json`      | jscpd audit profile: adds token-level renamed clones, no default threshold   |
-| `@perfectpan/lint-config/tsconfig/base.json`    | strict compiler options without module, output, `types` or `include` choices |
-| `@perfectpan/lint-config/tsconfig/node.json`    | `base.json` + `module`/`moduleResolution` `NodeNext`                         |
-| `@perfectpan/lint-config/tsconfig/bundler.json` | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`          |
-| `@perfectpan/lint-config/knip`                  | ESM module exporting the shared Knip policy (hints fail the run)             |
-| `@perfectpan/lint-config/doc-translations`      | ESM module checking that translated Markdown documents match their sources   |
-| `@perfectpan/lint-config/vite-plus`             | ESM module exporting `lint` and `fmt` (the two JSON files) and `defineLint`  |
-| `@perfectpan/lint-config/vite-config-policy`    | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline |
+| Export                                                 | What it is                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `@perfectpan/lint-config/jscpd.json`                   | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0)     |
+| `@perfectpan/lint-config/jscpd-audit.json`             | jscpd audit profile: adds token-level renamed clones, no default threshold           |
+| `@perfectpan/lint-config/tsconfig/base.json`           | strict compiler options without module, output, `types` or `include` choices         |
+| `@perfectpan/lint-config/tsconfig/node.json`           | `base.json` + `module`/`moduleResolution` `NodeNext`                                 |
+| `@perfectpan/lint-config/tsconfig/bundler.json`        | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`                  |
+| `@perfectpan/lint-config/tsconfig/exact-optional.json` | opt-in fragment enabling `exactOptionalPropertyTypes` via array `extends`            |
+| `@perfectpan/lint-config/knip`                         | ESM module exporting the shared Knip policy (hints fail the run)                     |
+| `@perfectpan/lint-config/doc-translations`             | ESM module checking that translated Markdown documents match their sources           |
+| `@perfectpan/lint-config/vite-plus`                    | ESM module exporting the shared `lint` and `fmt` baselines and `defineLint`          |
+| `@perfectpan/lint-config/vite-config-policy`           | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline      |
+| `@perfectpan/lint-config/boundaries`                   | ESM module for manifest-driven architecture boundary linting, checks and case runner |
+| `@perfectpan/lint-config/unknown-data`                 | ESM module checking runtime `typeof`/`in`/`Array.isArray` on `unknown`/`any` values  |
 
 The package has no runtime dependencies. `oxlint`, `oxlint-tsgolint`, `oxfmt`, `typescript`, `vite-plus`,
-`eslint-plugin-better-tailwindcss`, `jscpd` and `knip` are optional peer dependencies; install the ones your setup uses.
+`eslint-plugin-better-tailwindcss`, `eslint-plugin-boundaries`, `eslint-import-resolver-typescript`, `eslint`,
+`oxlint-plugin-eslint`, `jscpd` and `knip` are optional peer dependencies; install the ones your setup uses.
 The oxlint config needs oxlint 1.79 or later (see [File rules](docs/decisions.md#file-rules)).
 
 The oxlint config fails a function with a complexity of more than 20, counting a `switch` as one decision so that a flat
@@ -42,7 +44,7 @@ limit raises `max` locally and lowers it step by step; see
 
 ## Usage
 
-The self-test in `test/consumer` exercises each setup below.
+The self-test in `test/fixtures/consumer` exercises each setup below.
 
 ### vite-plus
 
@@ -70,65 +72,13 @@ export default defineConfig({
 
 `defineLint` merges the repository's config into the shared one: `categories`, `options` and `rules` merge key by
 key, `plugins` and `jsPlugins` are added, and `overrides` apply in a fixed order: shared, then the
-[opt-in checks](#opt-in-checks), then the repository's own, because a later override wins.
+[opt-in checks](#opt-in-checks) (`tailwind`, `shadcn`), then the repository's own, and `boundaries` last so no local
+override can weaken the generated boundary rules.
 
 Without `defineLint`, spread every nested value (`...lint.jsPlugins`, `...lint.rules`, `...lint.overrides` first); a
 plain `jsPlugins: []`, `rules: {}` or `overrides: []` replaces the shared ones. The same holds for `fmt.ignorePatterns`: the shared list skips the
 `CHANGELOG.*` files that release tools generate, so a repository adding its own patterns spreads
 `...fmt.ignorePatterns` first.
-
-### Standalone oxlint and oxfmt
-
-```sh
-pnpm add -D oxlint oxlint-tsgolint oxfmt typescript "github:PerfectPan/lint-config#v0.12.0"
-```
-
-`oxlint-tsgolint` is required because the base config enables `typeAware` and `typeCheck`.
-
-`.oxlintrc.json`:
-
-```json
-{
-  "extends": ["./node_modules/@perfectpan/lint-config/oxlint.json"],
-  "ignorePatterns": ["dist/**"],
-  "overrides": [
-    {
-      "files": ["src/cli/**/*.ts"],
-      "rules": { "no-console": "off" }
-    }
-  ]
-}
-```
-
-JSON `extends` entries are file paths resolved relative to the config file. A package specifier such as
-`"@perfectpan/lint-config/oxlint.json"` fails with "No such file or directory". To extend by package name, use
-`oxlint.config.ts` instead:
-
-```ts
-import { lint } from "@perfectpan/lint-config/vite-plus";
-import { defineConfig } from "oxlint";
-
-export default defineConfig({
-  extends: [lint],
-  ignorePatterns: ["dist/**"]
-});
-```
-
-oxfmt has no `extends`. Point it at the shared file, or spread the options in `oxfmt.config.ts` when the repository
-needs its own ignore patterns. oxfmt resolves `ignorePatterns` from the directory of the config file, so the shared
-`CHANGELOG.*` ignore applies only through a config in the repository; with `-c` pointing at the shared file,
-generated changelogs are checked:
-
-```sh
-oxfmt -c node_modules/@perfectpan/lint-config/oxfmt.json --check .
-```
-
-```ts
-import { fmt } from "@perfectpan/lint-config/vite-plus";
-import { defineConfig } from "oxfmt";
-
-export default defineConfig({ ...fmt, ignorePatterns: [...fmt.ignorePatterns, "dist/**"] });
-```
 
 ### TypeScript
 
@@ -144,7 +94,17 @@ export default defineConfig({ ...fmt, ignorePatterns: [...fmt.ignorePatterns, "d
 ```
 
 Use `tsconfig/bundler.json` for code built by Vite, tsdown or another bundler, and `tsconfig/base.json` when the
-repository sets `module` itself. TypeScript resolves the package specifier through the `exports` map.
+repository sets `module` itself. TypeScript resolves the package specifier through the `exports` map. To opt into
+`exactOptionalPropertyTypes`, use array `extends`:
+
+```json
+{
+  "extends": [
+    "@perfectpan/lint-config/tsconfig/node.json",
+    "@perfectpan/lint-config/tsconfig/exact-optional.json"
+  ]
+}
+```
 
 ### Duplicate detection (jscpd)
 
@@ -247,12 +207,10 @@ unlisted `vite.config.ts` files do not define `lint` or `fmt`, and validates eac
 `fmt` and `lint` baselines (including opt-in `tailwind` and `shadcn` checks, additive `"error"` rules, and narrow,
 justified `allowOverrides` waivers).
 
-```js
-// scripts/check-vite-config-policy.mjs
-import process from "node:process";
-import { runViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
+```ts
+import { checkViteConfigPolicy } from "@perfectpan/lint-config/vite-config-policy";
 
-process.exitCode = await runViteConfigPolicy({
+const { problems } = await checkViteConfigPolicy({
   configs: {
     "vite.config.ts": {
       fmt: true,
@@ -271,7 +229,7 @@ process.exitCode = await runViteConfigPolicy({
 });
 ```
 
-With no options, `checkViteConfigPolicy` and `runViteConfigPolicy` check `vite.config.ts` with `{ fmt: true, lint: true }`.
+With no options, `checkViteConfigPolicy` checks `vite.config.ts` with `{ fmt: true, lint: true }`.
 Inside a Git repository, discovery uses `git ls-files --cached --others --exclude-standard -z` (skipping deleted
 files); outside Git, it walks `root` skipping `node_modules`, `.git`, `dist`, `coverage` and any `ignoreDirs`.
 [docs/decisions.md](docs/decisions.md#vite-config-policy) records the loading strategy and baseline rules.
@@ -303,15 +261,51 @@ Renovate reads these presets directly from GitHub via `extends`, so repositories
 
 The preset rules and their reasons are in [docs/decisions.md](docs/decisions.md#renovate-presets).
 
+### Unknown-data boundary check
+
+`@perfectpan/lint-config/unknown-data` uses the consumer's `typescript` peer (`>=6.0.2`, supporting both TS 7
+`unstable/sync` and TS 6 `createProgram`) to fail runtime `typeof`, `in`, and `Array.isArray` checks on `unknown`,
+`any`, or unconstrained type parameters outside tests.
+
+```ts
+import { checkUnknownData } from "@perfectpan/lint-config/unknown-data";
+
+const result = await checkUnknownData({ tsconfigs: ["tsconfig.json"], exclude: ["src/generated/**"] });
+if (result.problems.length > 0) {
+  throw new Error(result.problems.join("\n"));
+}
+```
+
+Permitted exceptions use `// unknown-data-allow: <kind> -- <reason>` with one of four kinds:
+
+- `brand-guard`: nominal or branded-type runtime guard.
+- `deep-freeze`: recursive runtime freezing of arbitrary object graphs.
+- `known-union`: narrowed caller contract where the static type is temporarily widened.
+- `weak-collection`: `WeakMap`/`WeakSet` object-key guard.
+
 ## Opt-in checks
 
-`defineLint` takes two checks for front ends. Each is off unless its option is given (`false` also turns it off).
+`defineLint` takes three opt-in checks. Each is off unless its option is given (`false` also turns it off).
+Repositories that want to ban ternary empty-object branches (`flag ? { a } : {}`) can also opt into
+`"lint-config/no-empty-object-branch": "error"` in `defineLint({ rules: { ... } })`.
 
 - `tailwind: { stylesheets, literalValues }` checks Tailwind CSS v4 classes against each stylesheet's theme: unknown,
   conflicting, duplicate, non-canonical and concatenated classes, and literal colours or lengths in arbitrary values
   (`literalValues: false` turns that last rule off). Needs `eslint-plugin-better-tailwindcss` 4.10 or later.
 - `shadcn: { ui, elements }` keeps the listed `elements` and Radix primitives inside the shadcn/ui files in `ui`, and
   lets those files hold several components. Needs no extra dependency.
+- `boundaries: manifest | { manifest, package }` enforces a manifest-driven architecture boundary layout across
+  packages, contexts (including custom or absent facades), layers (including `area:<name>`, subpath `hidden`,
+  fine-grained `WorkspaceAccess` grants and `kindGated: false`), root areas, entries, pinned specifiers,
+  `dynamicImportExcept`, named-import allowlists, syntax rules and globals. Needs `eslint-plugin-boundaries` (>= 7.4.5),
+  `eslint-import-resolver-typescript` (>= 4.4.5), `eslint` (>= 10) and `oxlint-plugin-eslint` (>= 1.94.0). Pass
+  `{ manifest, package }` when running `vp lint` per package. Boundary overrides are appended last so earlier
+  overrides cannot weaken them; derive `manifest.root` from `import.meta.url` so `createCaseRunner` copies resolve
+  against the temp directory.
+
+`@perfectpan/lint-config/boundaries` exports the manifest types, `boundaryLint`, `missingBoundaryRules`,
+`checkManifest`, and the framework-agnostic test helpers (`allowed`, `rejects`, `fresh`, `createCaseRunner`). See
+[docs/boundaries.md](docs/boundaries.md) for the manifest format and tag table.
 
 ```ts
 import { fileURLToPath } from "node:url";
@@ -348,11 +342,11 @@ pnpm install
 pnpm test
 ```
 
-`pnpm test` runs `scripts/self-test.sh` against the fixture project in `test/consumer`. Each negative case must fail
+`pnpm test` runs `scripts/self-test.sh` against the fixture project in `test/fixtures/consumer`. Each negative case must fail
 with a specific diagnostic and each clean source must pass, so a config that stops applying fails the test; the
 script lists the cases.
 
-`pnpm test:floors` installs the fixture in `test/floors`, where every peer dependency is pinned to the lowest version in
+`pnpm test:floors` installs the fixture in `test/fixtures/floors`, where every peer dependency is pinned to the lowest version in
 package.json's peerDependencies, and runs the same kind of smoke checks against it. This keeps the floors proven:
 CI lints, formats and type-checks sample files with exactly those versions on every run.
 

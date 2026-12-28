@@ -1,3 +1,4 @@
+import type { BoundaryOptions } from "../boundaries/index.js";
 import type { ShadcnOptions, TailwindOptions } from "../vite-plus.js";
 
 /** A narrow, justified waiver allowing an extra lint override entry to weaken or replace specific rules. */
@@ -12,6 +13,7 @@ export interface AllowedLintOverride {
 export interface ViteConfigLintPolicy {
   tailwind?: false | TailwindOptions;
   shadcn?: false | ShadcnOptions;
+  boundaries?: false | BoundaryOptions;
   allowOverrides?: AllowedLintOverride[];
 }
 
@@ -46,9 +48,3 @@ export interface ViteConfigPolicyOptions {
 export declare function checkViteConfigPolicy(
   options?: ViteConfigPolicyOptions
 ): Promise<{ configs: string[]; problems: string[] }>;
-
-/**
- * Command line entry for a repository script: with no arguments, runs `checkViteConfigPolicy` and prints the result;
- * `--help` / `-h` prints usage. Returns the exit code: 0 on success or help, 1 on problems, 2 on unexpected arguments.
- */
-export declare function runViteConfigPolicy(options?: ViteConfigPolicyOptions, argv?: string[]): Promise<number>;

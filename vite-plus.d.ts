@@ -1,5 +1,7 @@
 import type { OxlintConfig } from "vite-plus/lint";
 
+import type { BoundaryOptions } from "./boundaries/index.js";
+
 // Structural literal types instead of importing OxlintConfig/OxfmtConfig: the config objects then
 // stay assignable across vite-plus, oxlint and oxfmt versions whose type definitions differ.
 // Keep in sync with oxlint.json and oxfmt.json. defineLint uses the consumer's own vite-plus types, which are the
@@ -23,6 +25,7 @@ export declare const lint: {
     "max-lines": ["error", { max: number; skipBlankLines: boolean; skipComments: boolean }];
     "max-lines-per-function": ["error", { max: number; skipBlankLines: boolean; skipComments: boolean }];
     "no-unsafe-optional-chaining": "error";
+    "no-unsafe-type-assertion": "error";
     "no-unnecessary-condition": ["error", { allowConstantLoopConditions: "always" }];
     "no-unused-vars": "error";
     "no-use-before-define": ["error", { functions: boolean }];
@@ -61,9 +64,14 @@ export interface ShadcnOptions {
 
 /**
  * The shared lint config merged with the repository's: `categories`, `options` and `rules` merge key by key,
- * `plugins` and `jsPlugins` are added, and `overrides` apply after the shared ones and the opt-in checks.
- * `tailwind` and `shadcn` are off unless given.
+ * `plugins` and `jsPlugins` are added, and `overrides` apply after the shared ones and front-end opt-in checks.
+ * `boundaries` overrides apply last so local overrides cannot weaken them. `tailwind`, `shadcn` and `boundaries`
+ * are off unless given.
  */
 export declare function defineLint(
-  config?: OxlintConfig & { tailwind?: false | TailwindOptions; shadcn?: false | ShadcnOptions }
+  config?: OxlintConfig & {
+    tailwind?: false | TailwindOptions;
+    shadcn?: false | ShadcnOptions;
+    boundaries?: false | BoundaryOptions;
+  }
 ): OxlintConfig;

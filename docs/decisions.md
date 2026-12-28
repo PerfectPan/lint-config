@@ -66,7 +66,7 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   20 leaves room for a function with a `switch`, a few guards and a loop or two. The rule is off in test files through
   the same override as those three rules: a test lists its cases one after another and narrows a result before
   each assertion, and those branches are what makes a scenario explicit. The floor, oxlint 1.79.0, supports `variant`;
-  `test/floors` proves the rule there with the same fixtures as the current release.
+  `test/fixtures/floors` proves the rule there with the same fixtures as the current release.
 
   A function with complexity over 20 is refactored first: one that branches more than that usually holds a second
   function, such as a validation, a mapping or an early return, that belongs at module scope where it can be read and
@@ -74,11 +74,22 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   `max` in its own `rules` to its highest reported complexity and lowers it as functions are refactored, until it is
   back at 20 ([Raising a limit](overrides.md#raising-a-limit-for-existing-code)). The shared rule stays on: turning it
   off for one repository would remove the ceiling from every other one.
+
 - **`promise/valid-params` is off:** it counts the arguments of any method named `then`, `catch` or `finally` without
   type information, so it reports APIs that only share the name, such as zod/mini's `z.catch(schema, fallback)`.
   TypeScript already rejects a wrong argument count on a real Promise method (TS2554), and oxlint's rule page notes
   the rule "is generally unnecessary if using TypeScript". Leaving it on forced an `oxlint-disable` comment at every
   such call.
+
+- **`no-unsafe-type-assertion` is an error in non-test files:** unsafe `as` casts bypass the type checker in the
+  same way as unparsed `unknown` values. It is off in the shared test override (tests often construct partial
+  doubles or negative cases), and locked in `vite-config-policy`. Measured baseline on `agent-kit`: 66 non-test
+  hits.
+
+- **`lint-config/no-empty-object-branch` is opt-in:** it reports any conditional expression whose consequent or
+  alternate is `{}` (`flag ? { id } : {}`), nudging callers to assign `T | undefined` directly on internal objects
+  or pass the full literal through an `omitUndefined` / `definedFields` helper at external boundaries. It stays off
+  by default so consumers enable it explicitly via `defineLint({ rules: { "lint-config/no-empty-object-branch": "error" } })`.
 
 ## File rules
 
@@ -160,8 +171,8 @@ and trailing-comma options to avoid reformatting its whole history; for example 
   `CHANGELOG.json`. Ignore paths are otherwise project-specific and stay in the consuming repository; this one is
   the same in every consumer, and with it a package that spreads `fmt` without its own patterns, including a newly
   published one, needs no setting of its own. oxfmt resolves the pattern from the config file's directory and
-  matches it at any depth below a repository config that spreads `fmt`; it does not apply when `-c` points at the
-  shared file, and a repository with its own patterns spreads `...fmt.ignorePatterns`.
+  matches it at any depth below a repository config that spreads `fmt`; a repository with its own patterns spreads
+  `...fmt.ignorePatterns`.
 
 ## TypeScript
 
@@ -172,8 +183,8 @@ and trailing-comma options to avoid reformatting its whole history; for example 
 `exactOptionalPropertyTypes` is off by default. It separates an absent property from one set to `undefined`, which
 matters for spreads over defaults and for serialized data, but most component props and parser results pass
 `undefined` through on purpose, and repositories adopting it tended to widen every optional type to `?: T | undefined`,
-which defeats the flag. A repository whose code already distinguishes the two cases turns it on in its own
-`tsconfig.json`. `verbatimModuleSyntax` makes type-only imports explicit, so the emitted imports
+which defeats the flag. A repository whose code already distinguishes the two cases extends
+`@perfectpan/lint-config/tsconfig/exact-optional.json` via array `extends` in its own `tsconfig.json`. `verbatimModuleSyntax` makes type-only imports explicit, so the emitted imports
 match the source. `skipLibCheck` is on because type errors inside dependencies are not actionable. `target` is
 `ES2022`.
 
@@ -182,13 +193,32 @@ each repository and are left to it. `bundler.json` sets `noEmit` and `allowImpor
 not `tsc`, produces the output; a library that emits declarations overrides both.
 
 The floors in package.json's peerDependencies are the lowest versions the shared configs are proven to work with:
-`test/floors` pins them and CI installs that fixture and lints sample files with it on every run, so a floor that
+`test/fixtures/floors` pins them and CI installs that fixture and lints sample files with it on every run, so a floor that
 stops working fails before a consumer hits it. The fixture's smoke also compares its pins against the root
 peerDependencies, so raising a floor without re-pinning the fixture fails instead of leaving the floor unproven. The
-fixture install runs `--no-frozen-lockfile`: pnpm's frozen check rejects a lockfile whose `file:../..` link points at
+fixture install runs `--no-frozen-lockfile`: pnpm's frozen check rejects a lockfile whose `file:../../..` link points at
 an ancestor workspace regardless of freshness, and the exact pins in the fixture's package.json plus the
 pinned-version audit make a re-resolve safe. The typescript floor is 6.0.2, not 6.0.0, because npm has no stable
 6.0.0 or 6.0.1 release — only `6.0.0-beta`, `6.0.0-dev.*` and `6.0.1-rc` prereleases.
+
+## Unknown-data boundary check
+
+`@perfectpan/lint-config/unknown-data` catches runtime `typeof`, `in`, and `Array.isArray` (including
+`globalThis.Array.isArray`) checks on `unknown`, `any`, and unconstrained generic type parameters (`<T>`) so
+external input is parsed with a schema at the boundary instead of probed ad hoc throughout business logic.
+
+- **Two TypeScript backends, zero runtime dependencies:** resolves the consumer's `typescript` peer (`>=6.0.2`).
+  On TS 7 it uses `typescript/unstable/sync` and `typescript/unstable/ast`, batching `getTypeAtLocation` per file;
+  on TS 6 it falls back to `createProgram` and `getTypeChecker`. Error types are excluded so `typeof UndeclaredGlobal !== "undefined"`
+  does not report as `any`.
+- **Four exception classes:** `brand-guard`, `deep-freeze`, `known-union`, and `weak-collection`. Directives use
+  `unknown-data-allow: <kind> -- <reason>` in line or block/JSDoc comments. Trailing same-line comments scope to
+  that line; leading comments skip comment-only lines (including JSDoc) and attach to the largest AST unit starting
+  on the first following code line (falling back to that line when the node is a container/declaration such as
+  `import` or `class`). Text inside strings, template literal segments, regex literals, and JSX text is ignored.
+- **Fail-closed directive checks:** malformed `unknown-data-allow` comments and unused valid directives are both
+  reported as problems so exemptions stay accurate.
+- **Measured baseline on `agent-kit`:** 56 non-test hits (55 `unknown`/`any` + 1 unconstrained `TypeParameter`).
 
 ## Duplicate detection
 
@@ -363,6 +393,78 @@ in `ui`:
   setting for the files it matches, so `defineLint` adds the Radix pattern to the repository's own top-level
   `no-restricted-imports` options.
 - **`react/no-multi-comp` off in `ui`:** a shadcn/ui file holds a component and its parts.
+
+### Boundaries
+
+`@perfectpan/lint-config/boundaries` generalizes the context-first DDD architecture checks of `rivus-agent`,
+`agent-kit` and `rss-summary` with zero runtime dependencies and four optional peers (`eslint-plugin-boundaries`,
+`eslint-import-resolver-typescript`, `eslint` and `oxlint-plugin-eslint`). See [docs/boundaries.md](boundaries.md) for
+the manifest schema and tag table.
+
+- **Disjoint override regions sorted by scope priority and specificity:** oxlint replaces a rule's options wholesale
+  when overrides overlap, so per-region rules (`no-restricted-imports`, `eslint-js/no-restricted-syntax`,
+  `import/no-nodejs-modules`, `no-restricted-globals`) emit one override per distinct region glob, sorted by reverse
+  `scopeOf` priority first (so a parent scope's sub-region never shadows a nested child scope), then globs before exact
+  files, literal length, and fewer wildcards, with each region excluding every later region. Absent layers get
+  dedicated `[context-kind]` overrides excluded from normal regions so no rule sub-region can shadow them. `defineLint`
+  places boundary overrides last so earlier overrides cannot weaken them; a repository that also enables `shadcn` must
+  account for regions that emit `no-restricted-imports`, because oxlint replaces the earlier `shadcn` override there.
+- **Policy ordering (forbidden defaults -> allows -> targeted restrictions):** `eslint-plugin-boundaries` applies the
+  last matching policy. Forbidden defaults establish fallback tags (`node-builtin`, `external-dependency`,
+  `package-dependency`, `layer`, `relative-escape`, `unresolved`); allowed grants open what each scope permits;
+  restrictions re-disallow specific subsets (`context-dependency`, `types-only`, workspace `layer`, `deep-import` on
+  declared dependencies, `hidden` `layer`, `entry`) so each diagnostic names the exact violated rule. Directory scopes
+  add `file: { isUnknown: true }` when the package registers file scopes in `boundaries/files` (`entries`, `public.ts`,
+  file-level `areas`) so parent directory policies never override file-level scopes. `hidden` runs after `types-only`,
+  `workspace` and `deep-import` so a hidden package in `dependsOn` always reports `[layer]`, even for type or deep
+  imports.
+- **Exact `exports` complement and subpath-aware `pinned`:** `deep-import` computes the exact picomatch complement
+  of a target package's normalized `exports` (including nested and prefix-overlapping subpaths) instead of a single
+  `!(a|b)` glob, which misses multi-segment paths such as `internal/core.js` and `util/deep.js`. `pinned` uses
+  Rust-compatible regexes (no lookahead): when a region allows a more specific subpath (e.g. `@pkg/util`) but not
+  `@pkg`, it blocks `^@pkg$` and the target's other declared exported subpaths explicitly.
+- **Disjoint inline-type dependency nodes and `TSImportType` checks:** `boundaries/dependency-nodes` is restricted to
+  `["require", "dynamic-import"]` while `boundaries/additional-dependency-nodes` splits `import`/`export` into disjoint
+  type-only (including inline `import { type T }` and `export { type T }`) and value (including mixed) selectors plus
+  `TSImportType` and `TSImportEqualsDeclaration`. This prevents double-matching and catches `import("node:x")` type
+  queries that `import/no-nodejs-modules` misses. `pinned` likewise emits `TSImportType` syntax selectors, and
+  `importNames` emits syntax selectors for namespace/default/dynamic/`TSImportType`/`export *` (plus value/require
+  forms when `typeOnly: true`).
+- **Custom tags via `no-restricted-globals` object entries:** oxlint accepts
+  `{ globals: [{ name, message }], checkGlobalObject: true }`, letting each `GlobalsRule` attach its own `[<tag>]`
+  prefix directly in the diagnostic message.
+- **Plugin resolution from consumer root first:** under workspace links (`workspace:*`), this package's real path sits
+  outside the consumer's `node_modules`, so plugin resolution tries `createRequire(join(manifest.root, "package.json"))`
+  first and falls back to `createRequire(import.meta.url)` for pnpm peer-resolved installs.
+- **Model resolutions:** `hidden` lives on `LayerRule` and accepts whole packages or `<package>/<subpath>` entries
+  (forbidden even as types); `WorkspaceAccess` accepts `{ package: "*" | PackageName, subpaths?, kind? }` grants so
+  pure layers can split value and type-only access per package or subpath; `LayerRule.imports` accepts `"area:<name>"`
+  for package-level shared areas; `ContextRule.entry` accepts a custom facade filename or `false` (no facade);
+  `LayerRule.kindGated: false` skips `[context-kind]` for layers omitted by a kind; `dynamicImportExcept` exempts
+  declared loader files from `[dynamic-import]`; `{ manifest, package }` projects one workspace manifest into
+  package-relative overrides (and `createCaseRunner({ perPackage: true })` runs inside each package); agent-kit
+  provider packages use `PackageRule.areas` for per-service files rather than a new context kind; `source-file` rejects
+  `.d.ts`/`.js`/`.jsx`/`.mjs`/`.cjs`/`.mts`/`.cts` under `src/` while keeping `.ts`/`.tsx` checked;
+  `createCaseRunner` disables `typeAware`/`typeCheck` in its temporary copy because boundary rules inspect syntax and
+  resolved modules, not types.
+- **`vite-config-policy` with `boundaries`:** when `policy.boundaries` is set, `checkLint` and
+  `missingBoundaryRules` share `diffBoundaryLint` to check `bnd.jsPlugins` presence, exact `bnd.settings` values
+  (rejecting extra `boundaries/*` keys), and that `bnd.overrides` sit at the tail of `lint.overrides`, while running
+  `checkExtraOverride` only on the middle local overrides so `boundaries`'s `no-restricted-imports` never collides
+  with `shadcn`'s protected rule. `pnpm-workspace.yaml` discovery requires block-list `packages:` entries and fails
+  closed on inline values.
+- **Adoption fixes (`bundledExternal`, `ignoreFolders`, private `devDependencies`, slash keys, `[unresolved]`):**
+  `PackageRule.bundledExternal` declares base npm deps carried in `package.json#dependencies` solely for inlined
+  private workspaces (validated against `dependencies` and another workspace's `external`, never granting `src/`
+  import access); `checkManifest(manifest, { ignoreFolders })` excludes non-library workspace folders (e.g. `apps/*`,
+  `infra/*`) while rejecting declared matches and unused patterns; `"private": true` packages may back `external`
+  with `devDependencies` (matching `dependsOn`); `AreaRule.path` is optional on `areas.entry` when `entries` is set;
+  `lint/policies/package.js` matches package elements with `${pkgName}:?(**/)*` so context/area keys containing `/` work and uses
+  `file: { path: null }` for `[unresolved]` so local escapes report `[relative-escape]`; `lint/rules/regions.js` and `scopes.js`
+  expand braces and strip brace groups from literal lengths so brace-expanded layer paths cannot outrank concrete
+  subpaths; `cases.js` resolves `vite-plus` from `runCwd`, `copy`, `root`, and `import.meta.url` for monorepos where
+  `vite-plus` is not installed at the workspace root; `package.json#files` includes `docs` so `docs/boundaries.md`
+  ships with the package.
 
 ## Renovate presets
 

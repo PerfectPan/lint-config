@@ -4,11 +4,9 @@ Anything project-specific belongs in the consuming repository: ignore paths, `no
 between packages, extra categories, environment globals and output settings. Keys set locally win over the shared
 values:
 
-- oxlint JSON and `oxlint.config.ts`: `extends` is applied first, then the local file's `rules`, `overrides` and
-  other keys. Shared overrides apply before local overrides.
 - `defineLint`: `categories`, `options` and `rules` merge key by key, `plugins` and `jsPlugins` are added, and local
   overrides apply after the shared ones and the opt-in checks. Other keys replace the shared value.
-- `oxfmt.config.ts` and a hand-spread vite-plus config: normal object spread; later keys win.
+- `fmt` (hand-spread into `vite.config.ts`): normal object spread; later keys win.
 - tsconfig: local `compilerOptions` override the extended ones key by key.
 
 An override always wins over top-level `rules` for the files it matches. A top-level setting for a `react/*` rule
@@ -28,8 +26,8 @@ half an ignore list in the profile and half in the command silently loses one ha
 ## Exempting paths
 
 Frameworks decide some file names and exports, and generated or vendored code follows its generator. Exempt such
-paths with a local override instead of renaming or splitting them. The snippets use `.oxlintrc.json`; the same
-objects go into `overrides` in `oxlint.config.ts` or vite-plus.
+paths with a local override instead of renaming or splitting them. Add the objects to `overrides` inside
+`defineLint` in `vite.config.ts`.
 
 File names: route files named after the conventions of Next.js, TanStack Router, Remix and React Router already
 pass (see [File rules](decisions.md#file-rules)). For other names a framework or generator decides, turn the rule off
@@ -40,8 +38,8 @@ for the directory:
 ```
 
 or add base-name regular expressions to `ignore`. Rule options replace the shared ones instead of merging with
-them, so repeat `case` and the shared `ignore` entries. In `oxlint.config.ts` or vite-plus, spread them from the
-shared config:
+them, so repeat `case` and the shared `ignore` entries. Spread them from `lint` imported from
+`@perfectpan/lint-config/vite-plus`:
 
 ```ts
 const [, filenameCase] = lint.rules["unicorn/filename-case"];
