@@ -3,11 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { boundaryLint, checkManifest, type BoundaryManifest } from "@perfectpan/lint-config/boundaries";
+import {
+  boundaryLint,
+  checkManifest,
+  missingBoundaryRules,
+  type BoundaryManifest
+} from "@perfectpan/lint-config/boundaries";
 
 import { manifest } from "../manifest.ts";
 
-export function testReviewRegressions(): void {
+function testOverlapAndDeps(): void {
   // Suffix-prefix overlap specialization for `**/` globs and wildcard segment intersection (`foo-*`).
   const overlapManifest: BoundaryManifest = {
     ...manifest,
@@ -18,7 +23,7 @@ export function testReviewRegressions(): void {
         tag: "foo-star-test",
         message: "test rule",
         selectors: ["DebuggerStatement"],
-        in: { layers: ["domain"], files: ["packages/app/src/orders/domain/foo-*/**"] }
+        in: { packages: ["@fixture/app"], files: ["packages/app/src/orders/domain/foo-*/**"] }
       }
     ]
   };
@@ -67,7 +72,9 @@ export function testReviewRegressions(): void {
     }
   }
   assert.ok(firstTypesOnlyIdx >= 0 && lastBootstrapSpiAllowIdx > firstTypesOnlyIdx);
+}
 
+function testRootAreaConflicts(): void {
   // Root context may coexist with file-level areas (e.g. agent-kit shell files).
   const rootAreaRoot = mkdtempSync(join(tmpdir(), "boundaries-root-area-"));
   try {
@@ -116,8 +123,20 @@ export function testReviewRegressions(): void {
         "root-area-pkg": {
           ...rootAreaManifest.packages["root-area-pkg"]!,
           areas: {
-            sub: { path: "src/domain/sub", imports: [], external: false, workspace: "none", nodeBuiltins: false },
-            slash: { path: "src/domain/", imports: [], external: false, workspace: "none", nodeBuiltins: false },
+            sub: {
+              path: "src/domain/sub",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            },
+            slash: {
+              path: "src/domain/",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            },
             wildExact: {
               path: "src/ext/order/adapters",
               imports: [],
@@ -146,7 +165,13 @@ export function testReviewRegressions(): void {
               workspace: "none",
               nodeBuiltins: false
             },
-            absent: { path: "src/infra", imports: [], external: false, workspace: "none", nodeBuiltins: false }
+            absent: {
+              path: "src/infra",
+              imports: [],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            }
           }
         }
       },
@@ -185,4 +210,161 @@ export function testReviewRegressions(): void {
   } finally {
     rmSync(rootAreaRoot, { recursive: true, force: true });
   }
+}
+
+function testWildcardAndOrthogonalRegions(): void {
+  // Wildcard double-star prefixes deeper than scope dir or intersecting wildcard scope segments.
+  const wildPrefixManifest: BoundaryManifest = {
+    ...manifest,
+    dynamicImportExcept: ["packages/*/src/orders/infra/fixtures/**/loader.ts"],
+    syntax: [
+      ...(manifest.syntax ?? []),
+      {
+        tag: "wild-exempt-test",
+        message: "test rule",
+        selectors: ["DebuggerStatement"],
+        in: { packages: ["@fixture/app"], except: ["packages/*/src/orders/domain/order/**/exempt/**"] }
+      },
+      {
+        tag: "domain-scoped-exempt",
+        message: "domain only",
+        selectors: ["WithStatement"],
+        in: { layers: ["domain"], except: ["**/domain-only-exempt/**"] }
+      }
+    ]
+  };
+  const wildPrefixRegions = boundaryLint(wildPrefixManifest).overrides.flatMap((ov) => ov.files);
+  assert.ok(wildPrefixRegions.includes("packages/app/src/orders/infra/fixtures/**/loader.ts"));
+  assert.ok(wildPrefixRegions.includes("packages/app/src/orders/domain/order/adapters/**/exempt/**"));
+  assert.ok(!wildPrefixRegions.includes("packages/app/src/orders/infra/**/domain-only-exempt/**"));
+
+  // Wildcard pinned entry must not block a more specific pinned entry allowed in the same region.
+  const wildPinnedManifest: BoundaryManifest = {
+    ...manifest,
+    packages: {
+      ...manifest.packages,
+      "@fixture/app": {
+        ...manifest.packages["@fixture/app"]!,
+        external: [...manifest.packages["@fixture/app"]!.external, "@effect/schema", "@effect/platform"]
+      }
+    },
+    pinned: {
+      "@effect/*": ["packages/app/src/bootstrap/**"],
+      "@effect/schema": ["packages/app/src/orders/domain/**"]
+    }
+  };
+  const domainOverride = boundaryLint(wildPinnedManifest).overrides.find(
+    (ov) => ov.files.length === 1 && ov.files[0] === "packages/app/src/orders/domain/**"
+  );
+  assert.ok(domainOverride?.rules !== undefined);
+  const domainRestricted = (
+    domainOverride.rules["no-restricted-imports"] as [string, { patterns: Array<{ regex: string }> }]
+  )[1].patterns;
+  assert.ok(!domainRestricted.some((p) => new RegExp(p.regex).test("@effect/schema")));
+  assert.ok(domainRestricted.some((p) => new RegExp(p.regex).test("@effect/platform")));
+
+  // Orthogonal overlapping regions within one scope generate an intersection region carrying both rules.
+  const orthoManifest: BoundaryManifest = {
+    ...manifest,
+    dynamicImportExcept: ["**/loader.ts"],
+    pinned: {
+      ...manifest.pinned,
+      "fake-sdk": ["packages/app/src/orders/domain/order/**"]
+    },
+    syntax: [
+      ...(manifest.syntax ?? []),
+      {
+        tag: "tsx-only-rule",
+        message: "no debugger in tsx",
+        selectors: ["DebuggerStatement"],
+        in: { layers: ["domain"], files: ["**/*.tsx"] }
+      },
+      {
+        tag: "infra-exempt-rule",
+        message: "no with in infra",
+        selectors: ["WithStatement"],
+        in: { layers: ["infra"], except: ["**/cross-exempt/**"] }
+      }
+    ]
+  };
+  const orthoOverrides = boundaryLint(orthoManifest).overrides;
+  const orderTsxOverride = orthoOverrides.find((ov) => ov.files[0] === "packages/app/src/orders/domain/order/**/*.tsx");
+  assert.ok(orderTsxOverride?.rules !== undefined, "expected domain/order/**/*.tsx intersection region");
+  const orderTsxSyntax = orderTsxOverride.rules["eslint-js/no-restricted-syntax"] as Array<
+    string | { message?: string }
+  >;
+  assert.ok(orderTsxSyntax.some((e) => typeof e === "object" && e.message?.includes("[tsx-only-rule]")));
+  const crossLoaderOverride = orthoOverrides.find(
+    (ov) => ov.files[0] === "packages/app/src/orders/infra/**/cross-exempt/**/loader.ts"
+  );
+  assert.ok(
+    crossLoaderOverride?.rules !== undefined,
+    "expected infra/**/cross-exempt/**/loader.ts intersection region"
+  );
+  const crossLoaderSyntax = crossLoaderOverride.rules["eslint-js/no-restricted-syntax"] as Array<
+    string | { message?: string }
+  >;
+  assert.ok(!crossLoaderSyntax.some((e) => typeof e === "object" && e.message?.includes("[dynamic-import]")));
+  assert.ok(!crossLoaderSyntax.some((e) => typeof e === "object" && e.message?.includes("[infra-exempt-rule]")));
+}
+
+function testSettingsCloneAndManifestEdgeCases(): void {
+  // Mutating returned settings arrays must not poison subsequent missingBoundaryRules checks.
+  const generated = boundaryLint(manifest);
+  (generated.settings["boundaries/additional-dependency-nodes"] as unknown[]).length = 0;
+  assert.ok(missingBoundaryRules(generated, manifest).includes("settings"));
+
+  // Hidden subpath validation and root `"."` workspace member discovery with inline pnpm-workspace.yaml.
+  const hiddenSubpathManifest: BoundaryManifest = {
+    ...manifest,
+    layers: {
+      ...manifest.layers,
+      domain: { ...manifest.layers.domain!, hidden: ["@fixture/kit/nonexistent"] }
+    }
+  };
+  assert.ok(
+    checkManifest(hiddenSubpathManifest).problems.some((p) =>
+      p.includes('hidden subpath "nonexistent" is not exported by @fixture/kit')
+    )
+  );
+  const dotWsRoot = mkdtempSync(join(tmpdir(), "boundaries-dot-ws-"));
+  try {
+    mkdirSync(join(dotWsRoot, "src"), { recursive: true });
+    writeFileSync(join(dotWsRoot, "pnpm-workspace.yaml"), 'packages: ["."]\n');
+    writeFileSync(join(dotWsRoot, "package.json"), JSON.stringify({ name: "dot-root-pkg" }));
+    writeFileSync(join(dotWsRoot, "src/index.ts"), "export const ok = 1;\n");
+    const dotWsManifest: BoundaryManifest = {
+      root: dotWsRoot,
+      manifestPath: "boundaries.ts",
+      packages: {
+        "dot-root-pkg": {
+          folder: ".",
+          external: [],
+          dependsOn: [],
+          contexts: {},
+          areas: {
+            src: {
+              path: "src",
+              imports: ["src"],
+              external: false,
+              workspace: "none",
+              nodeBuiltins: false
+            }
+          }
+        }
+      },
+      layers: {},
+      kinds: {}
+    };
+    assert.deepEqual(checkManifest(dotWsManifest), { problems: [] });
+  } finally {
+    rmSync(dotWsRoot, { recursive: true, force: true });
+  }
+}
+
+export function testReviewRegressions(): void {
+  testOverlapAndDeps();
+  testRootAreaConflicts();
+  testWildcardAndOrthogonalRegions();
+  testSettingsCloneAndManifestEdgeCases();
 }

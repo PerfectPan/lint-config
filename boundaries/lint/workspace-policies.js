@@ -205,19 +205,11 @@ export function allowedWorkspacePolicies(manifest, pkgRule, dir, scope, from, de
   return policies;
 }
 
-function disallowLayer(from, to, scopeType) {
+function disallowLayer(from, to, scopeType, targetLabel = "{{to.module.source}}") {
   return {
     from,
     disallow: { to },
-    message: `[layer] {{dependency.source}}: ${scopeType} may not import {{to.module.source}}`
-  };
-}
-
-function disallowLayerSubpath(from, to, scopeType) {
-  return {
-    from,
-    disallow: { to },
-    message: `[layer] {{dependency.source}}: ${scopeType} may not import {{dependency.source}}`
+    message: `[layer] {{dependency.source}}: ${scopeType} may not import ${targetLabel}`
   };
 }
 
@@ -239,7 +231,7 @@ function restrictDepByGrants(manifest, dep, scopedFrom, scopeType, workspace) {
     return subpaths.flatMap((subpath) => {
       const subGrants = grants.filter((g) => g.subpaths === undefined || g.subpaths.includes(subpath));
       if (subGrants.length === 0) {
-        return [disallowLayerSubpath(scopedFrom, subpathEntity(dep.package, subpath), scopeType)];
+        return [disallowLayer(scopedFrom, subpathEntity(dep.package, subpath), scopeType, "{{dependency.source}}")];
       }
       return subGrants.some((g) => g.kind === "value")
         ? []
@@ -249,7 +241,9 @@ function restrictDepByGrants(manifest, dep, scopedFrom, scopeType, workspace) {
   const wholeGrants = grants.filter((g) => g.subpaths === undefined);
   const specificSubpaths = [...new Set(grants.flatMap((g) => g.subpaths ?? []))];
   if (wholeGrants.length === 0) {
-    const out = [disallowLayerSubpath(scopedFrom, complementEntities(dep.package, specificSubpaths), scopeType)];
+    const out = [
+      disallowLayer(scopedFrom, complementEntities(dep.package, specificSubpaths), scopeType, "{{dependency.source}}")
+    ];
     for (const subpath of specificSubpaths) {
       const subGrants = grants.filter((g) => g.subpaths !== undefined && g.subpaths.includes(subpath));
       if (!subGrants.some((g) => g.kind === "value")) {

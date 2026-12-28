@@ -1,9 +1,4 @@
-function packageBaseName(specifier) {
-  if (specifier.startsWith("@")) {
-    return specifier.split("/").slice(0, 2).join("/");
-  }
-  return specifier.split("/")[0] ?? specifier;
-}
+import { packageBaseName } from "../scopes.js";
 
 function checkBundledExternal(pkgName, pkgRule, pkgJson, allWorkspace, declaredExternalBases, allPackages, problems) {
   const bundled = pkgRule.bundledExternal ?? [];

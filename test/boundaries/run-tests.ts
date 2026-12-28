@@ -91,6 +91,7 @@ function testMissingBoundaryRules(): void {
   // Cross-package single-star globs specialize onto active scopes without dropping nodeBuiltins or swallowing `/**`.
   const crossPkgManifest: BoundaryManifest = {
     ...manifest,
+    dynamicImportExcept: ["packages/app/src/orders/domain/order/**"],
     syntax: [
       ...(manifest.syntax ?? []),
       {
@@ -99,11 +100,7 @@ function testMissingBoundaryRules(): void {
         selectors: ["DebuggerStatement"],
         in: {
           layers: ["application"],
-          except: [
-            "packages/*/src/orders/application/exempt-star/**",
-            "packages/app/src/orders/*/exempt-sub/**",
-            "packages/app/src/orders/domain/order/**"
-          ]
+          except: ["packages/*/src/orders/application/exempt-star/**", "packages/app/src/orders/*/exempt-sub/**"]
         }
       }
     ]

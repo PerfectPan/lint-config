@@ -5,6 +5,13 @@ export function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+function parseInlineList(raw) {
+  return raw
+    .split(",")
+    .map((item) => item.trim().replace(/^(['"])(.*)\1$/, "$2"))
+    .filter((item) => item !== "");
+}
+
 function parsePnpmWorkspaceGlobs(text) {
   const globs = [];
   let inPackages = false;
@@ -14,6 +21,10 @@ function parsePnpmWorkspaceGlobs(text) {
       continue;
     }
     if (!inPackages) {
+      const inlineMatch = /^packages\s*:\s*\[(.*)\]\s*$/.exec(line);
+      if (inlineMatch !== null) {
+        return parseInlineList(inlineMatch[1]);
+      }
       if (/^packages\s*:\s*$/.test(line)) {
         inPackages = true;
       }
@@ -38,7 +49,17 @@ function expandWorkspaceGlobs(root, patterns) {
   const negatives = patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1));
   const dirs = new Set();
   for (const pattern of positives) {
-    for (const match of globSync(pattern, { cwd: root, exclude: [...negatives, "**/node_modules/**"] })) {
+    const cleanPattern = pattern.replaceAll("\\", "/").replace(/\/+$/, "");
+    if (cleanPattern === "." || cleanPattern === "./") {
+      if (!negatives.includes(".") && !negatives.includes("./") && existsSync(join(root, "package.json"))) {
+        dirs.add(".");
+      }
+      continue;
+    }
+    for (const match of globSync(pattern, {
+      cwd: root,
+      exclude: [...negatives, "**/node_modules/**"]
+    })) {
       const normalized = match.replaceAll("\\", "/").replace(/\/+$/, "");
       if (existsSync(join(root, normalized, "package.json"))) {
         dirs.add(normalized);

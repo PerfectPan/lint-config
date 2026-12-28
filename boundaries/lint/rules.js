@@ -1,22 +1,7 @@
-import { matchesGlob } from "node:path";
-
 import { INLINE_TYPE_EXPORT, INLINE_TYPE_IMPORT } from "./dependency-nodes.js";
+import { bannedPinnedPatterns, escapeRegExp, matchesAnyPath } from "./pinned.js";
 import { representative, ruleRegions } from "./regions.js";
-import {
-  TEST_FILES,
-  declarationFilesOf,
-  nonTsSourceFilesOf,
-  normalizeExports,
-  pkgDir,
-  scopeOf,
-  sourceFilesOf
-} from "../scopes.js";
-
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-function matchesAnyPath(filePath, globs) {
-  return globs.some((glob) => matchesGlob(filePath, glob));
-}
+import { TEST_FILES, declarationFilesOf, nonTsSourceFilesOf, pkgDir, scopeOf, sourceFilesOf } from "../scopes.js";
 
 function matchesRuleScope(probe, sourceScope, ruleScope) {
   if (
@@ -50,72 +35,6 @@ function matchesRuleScope(probe, sourceScope, ruleScope) {
     return false;
   }
   return true;
-}
-
-function bannedPinnedPatterns(manifest, probe) {
-  const pinned = manifest.pinned ?? {};
-  const allowed = new Set(
-    Object.entries(pinned)
-      .filter(([, globs]) => matchesAnyPath(probe, globs))
-      .map(([specifier]) => specifier)
-  );
-  const patterns = [];
-  for (const specifier of Object.keys(pinned).toSorted()) {
-    if (allowed.has(specifier)) {
-      continue;
-    }
-    const message = `[pinned] ${specifier} (or a subpath of it) is pinned to the paths declared in ${manifest.manifestPath}`;
-    const hasAllowedSubpath = [...allowed].some((entry) => entry.startsWith(`${specifier}/`));
-    if (!hasAllowedSubpath) {
-      patterns.push({ regex: `^${escapeRegExp(specifier).replaceAll("\\*", ".*")}(/.+)?$`, message });
-      continue;
-    }
-    // Rust regex (used by oxlint) has no lookahead, so block the exact root and any other declared subpaths explicitly.
-    patterns.push({ regex: `^${escapeRegExp(specifier)}$`, message });
-    const candidateSubpaths = new Set();
-    const targetExports = normalizeExports(manifest.packages[specifier]?.exports);
-    if (targetExports !== undefined) {
-      for (const subpath of Object.keys(targetExports)) {
-        if (subpath !== ".") {
-          candidateSubpaths.add(subpath);
-        }
-      }
-    }
-    const prefix = `${specifier}/`;
-    for (const pkg of Object.values(manifest.packages)) {
-      for (const ext of pkg.external) {
-        if (ext.startsWith(prefix)) {
-          candidateSubpaths.add(ext.slice(prefix.length));
-        }
-      }
-    }
-    const exactBlocked = [];
-    const treeBlocked = [];
-    for (const subpath of [...candidateSubpaths].toSorted((a, b) => a.localeCompare(b))) {
-      const full = `${specifier}/${subpath}`;
-      if (allowed.has(full)) {
-        continue;
-      }
-      if ([...allowed].some((entry) => entry.startsWith(`${full}/`))) {
-        exactBlocked.push(subpath);
-      } else {
-        treeBlocked.push(subpath);
-      }
-    }
-    if (exactBlocked.length > 0) {
-      patterns.push({
-        regex: `^${escapeRegExp(specifier)}/(${exactBlocked.map(escapeRegExp).join("|")})$`,
-        message
-      });
-    }
-    if (treeBlocked.length > 0) {
-      patterns.push({
-        regex: `^${escapeRegExp(specifier)}/(${treeBlocked.map(escapeRegExp).join("|")})(/.+)?$`,
-        message
-      });
-    }
-  }
-  return patterns;
 }
 
 function importNameRulesFor(manifest, probe, sourceScope) {
@@ -322,7 +241,7 @@ export function buildRuleOverrides(manifest, scopes, targetPkg) {
     ...absentOverrides(manifest, ownScopes, nonTsSourceFiles),
     {
       files: nonTsSourceFiles,
-      excludeFiles: TEST_FILES,
+      excludeFiles: [...TEST_FILES],
       rules: {
         "eslint-js/no-restricted-syntax": [
           "error",

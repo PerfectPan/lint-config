@@ -87,6 +87,28 @@ function scopeGlobs(ruleScope) {
   return [...(ruleScope?.files ?? []), ...(ruleScope?.except ?? [])];
 }
 
+function matchesStaticRuleScope(scope, ruleScope) {
+  if (ruleScope === undefined) {
+    return true;
+  }
+  if (ruleScope.packages !== undefined && !ruleScope.packages.includes(scope.packageKey)) {
+    return false;
+  }
+  if (
+    ruleScope.kinds !== undefined &&
+    (scope.contextKind === undefined || !ruleScope.kinds.includes(scope.contextKind))
+  ) {
+    return false;
+  }
+  if (ruleScope.layers !== undefined && (scope.layer === undefined || !ruleScope.layers.includes(scope.layer))) {
+    return false;
+  }
+  if (ruleScope.areas !== undefined && (scope.area === undefined || !ruleScope.areas.includes(scope.area))) {
+    return false;
+  }
+  return true;
+}
+
 function intersectSegment(a, b) {
   if (a === "*") {
     return b;
@@ -103,36 +125,52 @@ function intersectSegment(a, b) {
   return a.replaceAll("*", "").length >= b.replaceAll("*", "").length ? a : b;
 }
 
-function specializeWildcardSegments(glob, scopes) {
+function segmentsCompatible(a, b) {
+  return a === b || matchesGlob(a, b) || matchesGlob(b, a);
+}
+
+function intersectPrefix(leftSegs, rightSegs) {
+  const limit = Math.min(leftSegs.length, rightSegs.length);
+  const merged = [];
+  for (let i = 0; i < limit; i += 1) {
+    if (!segmentsCompatible(leftSegs[i], rightSegs[i])) {
+      return undefined;
+    }
+    merged.push(intersectSegment(leftSegs[i], rightSegs[i]));
+  }
+  const rest = leftSegs.length >= rightSegs.length ? leftSegs.slice(limit) : rightSegs.slice(limit);
+  return [...merged, ...rest];
+}
+
+function activeDirScopes(scopes) {
+  return scopes.filter((scope) => isActiveScope(scope) && scope.file !== true);
+}
+
+function initSpecializedSet(glob, scopes) {
   const out = new Set();
-  const probeScope = scopeOf(scopes, representative(glob));
-  if (isActiveScope(probeScope)) {
+  if (isActiveScope(scopeOf(scopes, representative(glob)))) {
     out.add(glob);
   }
+  return out;
+}
+
+function specializeWildcardSegments(glob, scopes) {
+  const out = initSpecializedSet(glob, scopes);
   const hasTrailingGlobstar = glob.endsWith("/**");
   const baseGlob = hasTrailingGlobstar ? glob.slice(0, -3) : glob;
   const globSegs = baseGlob.split("/");
-  for (const scope of scopes) {
-    if (!isActiveScope(scope) || scope.file === true) {
-      continue;
-    }
+  for (const scope of activeDirScopes(scopes)) {
     for (const dir of expandBraces(scope.pattern)) {
       const dirSegs = dir.split("/");
-      if (globSegs.length < dirSegs.length) {
-        if (
-          hasTrailingGlobstar &&
-          globSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]) || matchesGlob(dirSegs[i], seg))
-        ) {
-          const merged = globSegs.map((seg, i) => intersectSegment(seg, dirSegs[i]));
-          out.add(`${[...merged, ...dirSegs.slice(globSegs.length)].join("/")}/**`);
-        }
+      if (globSegs.length < dirSegs.length && !hasTrailingGlobstar) {
         continue;
       }
-      if (dirSegs.every((seg, i) => matchesGlob(seg, globSegs[i]) || matchesGlob(globSegs[i], seg))) {
-        const merged = dirSegs.map((seg, i) => intersectSegment(seg, globSegs[i]));
-        const joined = [...merged, ...globSegs.slice(dirSegs.length)].join("/");
-        out.add(hasTrailingGlobstar ? `${joined}/**` : joined);
+      const combined = intersectPrefix(globSegs, dirSegs);
+      if (combined === undefined) {
+        continue;
       }
+      const joined = combined.join("/");
+      out.add(hasTrailingGlobstar ? `${joined}/**` : joined);
     }
   }
   return [...out];
@@ -140,24 +178,27 @@ function specializeWildcardSegments(glob, scopes) {
 
 function addOverlapSpecializations(out, prefix, tail, dirSegs, scopes) {
   const tailSegs = tail.split("/");
+  const prefixSegs = prefix === "" ? [] : prefix.replace(/\/$/, "").split("/");
   const maxOverlap = Math.min(dirSegs.length, tailSegs.length - 1);
   for (let k = 1; k <= maxOverlap; k += 1) {
     const dirSuffix = dirSegs.slice(-k);
     const tailPrefix = tailSegs.slice(0, k);
-    if (!dirSuffix.every((seg, idx) => matchesGlob(seg, tailPrefix[idx]) || matchesGlob(tailPrefix[idx], seg))) {
+    if (!dirSuffix.every((seg, idx) => segmentsCompatible(seg, tailPrefix[idx]))) {
       continue;
     }
-    const headDir = dirSegs.slice(0, -k).join("/");
-    const prefixOk =
-      prefix === "" ||
-      headDir.startsWith(prefix) ||
-      `${headDir}/`.startsWith(prefix) ||
-      (prefix.includes("*") && headDir !== "" && matchesGlob(`${headDir}/__probe__`, `${prefix}**`));
-    if (!prefixOk) {
+    const headDirSegs = dirSegs.slice(0, -k);
+    if (
+      prefixSegs.length > headDirSegs.length ||
+      !prefixSegs.every((seg, idx) => segmentsCompatible(seg, headDirSegs[idx]))
+    ) {
       continue;
     }
+    const mergedHead = [
+      ...prefixSegs.map((seg, idx) => intersectSegment(seg, headDirSegs[idx])),
+      ...headDirSegs.slice(prefixSegs.length)
+    ];
     const overlap = dirSuffix.map((seg, idx) => intersectSegment(seg, tailPrefix[idx]));
-    const combined = [...dirSegs.slice(0, -k), ...overlap, ...tailSegs.slice(k)].join("/");
+    const combined = [...mergedHead, ...overlap, ...tailSegs.slice(k)].join("/");
     const expanded = combined.endsWith("/**") ? specializeWildcardSegments(combined, scopes) : [combined];
     for (const entry of expanded) {
       out.add(entry);
@@ -165,51 +206,56 @@ function addOverlapSpecializations(out, prefix, tail, dirSegs, scopes) {
   }
 }
 
-// Specialize cross-directory globs (containing `**/` or wildcard segments that span scopes) against each matching
-// active scope so every sub-region inherits its owning scope's rules and sorts after that scope.
-function specializeDoubleStar(glob, scopes) {
-  const out = new Set();
-  const probeScope = scopeOf(scopes, representative(glob));
-  if (isActiveScope(probeScope)) {
-    out.add(glob);
-  }
+function doubleStarSplits(glob) {
   const splits = [];
   for (let idx = glob.indexOf("**/"); idx >= 0; idx = glob.indexOf("**/", idx + 3)) {
     splits.push([glob.slice(0, idx), glob.slice(idx + 3)]);
   }
-  for (const scope of scopes) {
-    if (!isActiveScope(scope) || scope.file === true) {
+  return splits;
+}
+
+function addDoubleStarForDir(out, glob, splits, dir, scopes) {
+  const dirSegs = dir.split("/");
+  const dirHasGlobstar = dirSegs.includes("**");
+  const probe = representative(`${dir}/**`);
+  const coversWholeDir = matchesGlob(probe, glob) && matchesGlob(probe.replace(/\.ts$/, ".tsx"), glob);
+  for (const [prefix, tail] of splits) {
+    if (!dirHasGlobstar) {
+      addOverlapSpecializations(out, prefix, tail, dirSegs, scopes);
+    }
+    if (coversWholeDir) {
       continue;
     }
-    for (const dir of expandBraces(scope.pattern)) {
-      const dirSegs = dir.split("/");
-      const coversWholeDir =
-        matchesGlob(representative(`${dir}/**`), glob) &&
-        matchesGlob(representative(`${dir}/**`).replace(/\.ts$/, ".tsx"), glob);
-      for (const [prefix, tail] of splits) {
-        addOverlapSpecializations(out, prefix, tail, dirSegs, scopes);
-        if (coversWholeDir) {
-          continue;
-        }
-        const underPrefix =
-          prefix === "" ||
-          dir.startsWith(prefix) ||
-          `${dir}/`.startsWith(prefix) ||
-          (prefix.includes("*") && matchesGlob(`${dir}/__probe__`, `${prefix}**`));
-        if (underPrefix) {
-          out.add(`${dir}/**/${tail}`);
-          continue;
-        }
-        // Handle concrete prefix crossing a wildcard scope segment (e.g. `domain/order/**/exempt/**` vs `domain/*/adapters`).
-        const prefixSegs = prefix.replace(/\/$/, "").split("/");
-        if (
-          dir.includes("*") &&
-          prefixSegs.length < dirSegs.length &&
-          prefixSegs.every((seg, i) => matchesGlob(seg, dirSegs[i]))
-        ) {
-          out.add(`${[...prefixSegs, ...dirSegs.slice(prefixSegs.length)].join("/")}/**/${tail}`);
-        }
+    if (prefix === "") {
+      out.add(`${dir}/**/${tail}`);
+      continue;
+    }
+    const prefixSegs = prefix.replace(/\/$/, "").split("/");
+    if (!dirHasGlobstar) {
+      const combined = intersectPrefix(prefixSegs, dirSegs);
+      if (combined !== undefined) {
+        out.add(`${combined.join("/")}/**/${tail}`);
       }
+      continue;
+    }
+    const globstarIdx = dirSegs.indexOf("**");
+    if (prefixSegs.length <= globstarIdx) {
+      const head = intersectPrefix(prefixSegs, dirSegs.slice(0, globstarIdx));
+      if (head !== undefined) {
+        out.add(`${[...head, ...dirSegs.slice(globstarIdx)].join("/")}/**/${tail}`);
+      }
+    }
+  }
+}
+
+// Specialize cross-directory globs (containing `**/` or wildcard segments that span scopes) against each matching
+// active scope so every sub-region inherits its owning scope's rules and sorts after that scope.
+function specializeDoubleStar(glob, scopes) {
+  const out = initSpecializedSet(glob, scopes);
+  const splits = doubleStarSplits(glob);
+  for (const scope of activeDirScopes(scopes)) {
+    for (const dir of expandBraces(scope.pattern)) {
+      addDoubleStarForDir(out, glob, splits, dir, scopes);
     }
   }
   return [...out];
@@ -225,6 +271,41 @@ function specializeGlob(glob, scopes) {
   return [glob];
 }
 
+function addOrthogonalIntersections(regions, ownScopes, activeScopes) {
+  const scopeRootDirs = new Set(
+    activeScopes.filter((scope) => scope.file !== true).flatMap((scope) => expandBraces(scope.pattern))
+  );
+  const byScope = new Map();
+  for (const region of regions) {
+    const owner = scopePriority(ownScopes, region);
+    if (owner >= ownScopes.length) {
+      continue;
+    }
+    let list = byScope.get(owner);
+    if (list === undefined) {
+      list = [];
+      byScope.set(owner, list);
+    }
+    list.push(region);
+  }
+  for (const group of byScope.values()) {
+    const dirRegions = group.filter((region) => region.endsWith("/**") && !scopeRootDirs.has(region.slice(0, -3)));
+    const dsRegions = group.filter((region) => region.includes("**/"));
+    for (const ds of dsRegions) {
+      const splits = doubleStarSplits(ds);
+      for (const dirRegion of dirRegions) {
+        if (dirRegion === ds) {
+          continue;
+        }
+        const dirBase = dirRegion.slice(0, -3);
+        if (dirBase !== "" && !dirBase.endsWith("/**")) {
+          addDoubleStarForDir(regions, ds, splits, dirBase, ownScopes);
+        }
+      }
+    }
+  }
+}
+
 export function ruleRegions(manifest, scopes, targetPkg) {
   const pkgEntries =
     targetPkg === undefined
@@ -233,13 +314,20 @@ export function ruleRegions(manifest, scopes, targetPkg) {
         ? []
         : [manifest.packages[targetPkg]];
   const ownScopes = targetPkg === undefined ? scopes : scopes.filter((scope) => scope.packageKey === targetPkg);
+  const specializeFor = (globs, matchingScopes) =>
+    globs.flatMap((glob) => expandBraces(glob).flatMap((expanded) => specializeGlob(expanded, matchingScopes)));
   const locatedGlobs = [
-    ...Object.values(manifest.pinned ?? {}).flat(),
-    ...(manifest.dynamicImportExcept ?? []),
-    ...(manifest.importNames ?? []).flatMap((rule) => scopeGlobs(rule.in)),
-    ...(manifest.syntax ?? []).flatMap((rule) => scopeGlobs(rule.in)),
-    ...(manifest.globals ?? []).flatMap((rule) => scopeGlobs(rule.in))
-  ].flatMap((glob) => expandBraces(glob).flatMap((expanded) => specializeGlob(expanded, ownScopes)));
+    ...specializeFor(
+      [...Object.values(manifest.pinned ?? {}).flat(), ...(manifest.dynamicImportExcept ?? [])],
+      ownScopes
+    ),
+    ...[...(manifest.importNames ?? []), ...(manifest.syntax ?? []), ...(manifest.globals ?? [])].flatMap((rule) =>
+      specializeFor(
+        scopeGlobs(rule.in),
+        ownScopes.filter((scope) => matchesStaticRuleScope(scope, rule.in))
+      )
+    )
+  ];
   const activeScopes = ownScopes.filter((scope) => scope.layer !== "absent");
   const regions = new Set([
     ...pkgEntries.map((pkg) => `${pkgSrc(pkg.folder)}/**`),
@@ -247,5 +335,6 @@ export function ruleRegions(manifest, scopes, targetPkg) {
     ...activeScopes.flatMap((scope) => expandBraces(scope.file === true ? scope.pattern : `${scope.pattern}/**`)),
     ...locatedGlobs
   ]);
+  addOrthogonalIntersections(regions, ownScopes, activeScopes);
   return [...regions].toSorted(compareRegions(ownScopes));
 }

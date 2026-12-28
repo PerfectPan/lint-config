@@ -51,13 +51,14 @@ export function contextDirectory(pkgRule, contextName, rule) {
   return directory === "." ? pkgSrc(pkgRule.folder) : joinPosix(pkgSrc(pkgRule.folder), directory);
 }
 
+export const packageBaseName = (specifier) =>
+  specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : (specifier.split("/")[0] ?? specifier);
+
 export function normalizeHiddenEntry(packages, specifier) {
   if (Object.hasOwn(packages, specifier)) {
     return { package: specifier, subpath: undefined };
   }
-  const base = specifier.startsWith("@")
-    ? specifier.split("/").slice(0, 2).join("/")
-    : (specifier.split("/")[0] ?? specifier);
+  const base = packageBaseName(specifier);
   if (specifier.length > base.length && specifier.startsWith(`${base}/`)) {
     return { package: base, subpath: normalizeSubpath(specifier.slice(base.length + 1)) };
   }

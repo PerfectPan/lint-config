@@ -339,22 +339,24 @@ export function createCaseRunner({ root, prepare, configFile = "vite.config.ts",
       for (const batch of batchCases(cases, perPackage)) {
         const pkg = perPackage ? pkgDirOf(batch[0].entry) : "";
         const runCwd = perPackage && pkg !== "" && pkg !== "." ? join(copy, pkg) : copy;
-        if (perPackage && !wrappedDirs.has(runCwd) && existsSync(join(runCwd, configFile))) {
+        if (perPackage && !wrappedDirs.has(runCwd)) {
           wrapConfig(runCwd, configFile);
           wrappedDirs.add(runCwd);
         }
-        const undo = batch.map(({ entry }) => {
-          const absFile = join(copy, caseFilePath(entry));
-          if (existsSync(absFile)) {
-            const original = readFileSync(absFile, "utf8");
-            writeFileSync(absFile, `${original}\n${entry.source}\n`);
-            return () => writeFileSync(absFile, original);
-          }
-          const created = mkdirSync(dirname(absFile), { recursive: true });
-          writeFileSync(absFile, `${entry.source}\n`);
-          return () => rmSync(created ?? absFile, { recursive: true, force: true });
-        });
+        const undo = [];
         try {
+          for (const { entry } of batch) {
+            const absFile = join(copy, caseFilePath(entry));
+            if (existsSync(absFile)) {
+              const original = readFileSync(absFile, "utf8");
+              writeFileSync(absFile, `${original}\n${entry.source}\n`);
+              undo.push(() => writeFileSync(absFile, original));
+            } else {
+              const created = mkdirSync(dirname(absFile), { recursive: true });
+              writeFileSync(absFile, `${entry.source}\n`);
+              undo.push(() => rmSync(created ?? absFile, { recursive: true, force: true }));
+            }
+          }
           const files = batch.map(({ entry }) => (perPackage ? relPathOf(entry) : caseFilePath(entry)));
           const diagnostics = runVpLint(
             runCwd,

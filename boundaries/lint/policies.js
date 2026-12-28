@@ -33,7 +33,10 @@ function depFromEntity(baseEntity, dir, dep) {
   if (dep.from === undefined) {
     return baseEntity;
   }
-  return { ...baseEntity, file: { ...baseEntity.file, path: dep.from.map((glob) => joinPosix(dir, glob)) } };
+  return {
+    ...baseEntity,
+    file: { ...baseEntity.file, path: dep.from.map((glob) => joinPosix(dir, glob)) }
+  };
 }
 
 function upstreamNamesOf(ctxRule) {

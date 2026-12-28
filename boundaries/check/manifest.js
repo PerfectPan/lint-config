@@ -223,6 +223,15 @@ function checkGlobalRefs(manifest, problems) {
       const parsed = normalizeHiddenEntry(manifest.packages, hiddenSpec);
       if (!Object.hasOwn(manifest.packages, parsed.package)) {
         problems.push(`layer "${layerName}": hidden references unknown package "${hiddenSpec}"`);
+        continue;
+      }
+      if (parsed.subpath !== undefined) {
+        const targetExports = normalizeExports(manifest.packages[parsed.package].exports);
+        if (targetExports !== undefined && !Object.hasOwn(targetExports, parsed.subpath)) {
+          problems.push(
+            `layer "${layerName}": hidden subpath "${parsed.subpath}" is not exported by ${parsed.package}`
+          );
+        }
       }
     }
   }

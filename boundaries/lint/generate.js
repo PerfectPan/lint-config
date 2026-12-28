@@ -65,7 +65,7 @@ function undeclaredPackageOverrides(manifest, targetPkg) {
     },
     {
       files: ["src/**/*.{d.ts,js,jsx,mjs,cjs,mts,cts}"],
-      excludeFiles: TEST_FILES,
+      excludeFiles: [...TEST_FILES],
       rules: {
         "eslint-js/no-restricted-syntax": [
           "error",
@@ -110,9 +110,11 @@ export function boundaryLint(options) {
       "boundaries/root-path": manifest.root,
       "boundaries/elements": elementsOf(scopes),
       "boundaries/files": filesOf(scopes, entryFiles),
-      "boundaries/flag-as-external": { customSourcePatterns: packageNames.flatMap((name) => [name, `${name}/**`]) },
+      "boundaries/flag-as-external": {
+        customSourcePatterns: packageNames.flatMap((name) => [name, `${name}/**`])
+      },
       "boundaries/dependency-nodes": ["require", "dynamic-import"],
-      "boundaries/additional-dependency-nodes": ADDITIONAL_DEPENDENCY_NODES,
+      "boundaries/additional-dependency-nodes": structuredClone(ADDITIONAL_DEPENDENCY_NODES),
       "boundaries/legacy-templates": false,
       "import/resolver": {
         typescript: {
