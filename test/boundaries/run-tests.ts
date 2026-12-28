@@ -13,12 +13,15 @@ import {
 } from "@perfectpan/lint-config/boundaries";
 import { defineLint } from "@perfectpan/lint-config/vite-plus";
 
-import { testAdoptionRegressions } from "./adoption-regressions.ts";
+import { testAdoptionRegressions } from "./suites/adoption-regressions.ts";
 import { manifest } from "./manifest.ts";
-import { testModelExtensions } from "./model-extensions.ts";
-import { testReviewRegressions } from "./review-regressions.ts";
-import { cases } from "./test/lint-cases.ts";
+import { testModelExtensions } from "./suites/model-extensions.ts";
+import { testReviewRegressions } from "./suites/review-regressions.ts";
+import { dependencyCases } from "./suites/dependency-cases.ts";
+import { ruleCases } from "./suites/rule-cases.ts";
 import viteConfig from "./vite.config.ts";
+
+const cases = [...dependencyCases, ...ruleCases];
 
 function testMissingBoundaryRules(): void {
   assert.deepEqual(missingBoundaryRules(viteConfig.lint, manifest), []);

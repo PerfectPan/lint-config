@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { boundaryLint, checkManifest, type BoundaryManifest } from "@perfectpan/lint-config/boundaries";
 
-import { manifest } from "./manifest.ts";
+import { manifest } from "../manifest.ts";
 
 export function testReviewRegressions(): void {
   // Suffix-prefix overlap specialization for `**/` globs and wildcard segment intersection (`foo-*`).

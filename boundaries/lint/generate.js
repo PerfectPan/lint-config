@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ADDITIONAL_DEPENDENCY_NODES } from "./dependency-nodes.js";
 import { policiesOfPackage } from "./policies.js";
 import { buildRuleOverrides, dependencyOverride } from "./rules.js";
-import { TEST_FILES, buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "./scopes.js";
+import { TEST_FILES, buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "../scopes.js";
 
 // Resolve optional peers from the consumer root first (needed under workspace links where this package sits outside
 // the consumer's node_modules), then fall back to this package's module graph for pnpm peer-resolved installs.

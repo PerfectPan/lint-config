@@ -1,4 +1,4 @@
-import { contextPublicTargets, isRootContext, joinPosix, normalizeExports, pkgDir } from "./scopes.js";
+import { contextPublicTargets, isRootContext, joinPosix, normalizeExports, pkgDir } from "../scopes.js";
 import {
   allowedWorkspacePolicies,
   complementEntities,

@@ -1,11 +1,11 @@
 import { matchesGlob } from "node:path";
 
-import { entryFileOf, pkgSrc, scopeOf } from "./scopes.js";
+import { entryFileOf, pkgSrc, scopeOf } from "../scopes.js";
 
 const isExactFile = (pattern) => !/[*?[\]{}]/.test(pattern);
 const wildcardCount = (pattern) => (pattern.match(/[*?[\]{}]/g) ?? []).length;
 
-export function expandBraces(pattern) {
+function expandBraces(pattern) {
   const open = pattern.indexOf("{");
   if (open < 0) {
     return [pattern];

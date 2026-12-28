@@ -10,7 +10,7 @@ import {
   pkgDir,
   scopeOf,
   sourceFilesOf
-} from "./scopes.js";
+} from "../scopes.js";
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

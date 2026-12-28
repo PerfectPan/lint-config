@@ -25,7 +25,11 @@ function checkBundledExternal(pkgName, pkgRule, pkgJson, allWorkspace, declaredE
     if (declaredExternalBases.has(dep)) {
       problems.push(`${pkgName}: bundledExternal entry ${dep} duplicates external`);
     }
-    if (!Object.hasOwn(pkgDeps, dep) || allWorkspace.has(dep)) {
+    if (allWorkspace.has(dep)) {
+      problems.push(
+        `${pkgName}: bundledExternal entry ${dep} is a workspace dependency; declare it in dependsOn instead`
+      );
+    } else if (!Object.hasOwn(pkgDeps, dep)) {
       problems.push(`${pkgName}: bundledExternal entry ${dep} is not in package.json dependencies`);
     } else if (!otherWorkspaceExternalBases.has(dep)) {
       problems.push(`${pkgName}: bundledExternal entry ${dep} is not declared in external of any workspace package`);

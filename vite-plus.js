@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { boundaryLint } from "./boundaries/generate.js";
+import { boundaryLint } from "./boundaries/lint/generate.js";
 import fmtConfig from "./oxfmt.json" with { type: "json" };
 import lintConfig from "./oxlint.json" with { type: "json" };
 import { shadcnOverrides } from "./shadcn/index.js";

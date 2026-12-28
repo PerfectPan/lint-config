@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 
-import { checkPackageDeps } from "./check-deps.js";
+import { checkPackageDeps } from "./dependencies.js";
 import {
   buildScopes,
   contextDirectory,
@@ -17,8 +17,8 @@ import {
   pkgDir,
   pkgSrc,
   scopeOf
-} from "./scopes.js";
-import { discoverWorkspacePackages, readJson } from "./workspace-discovery.js";
+} from "../scopes.js";
+import { discoverWorkspacePackages, readJson } from "./workspaces.js";
 
 function findCycles(nodes, edgesOf) {
   const visited = new Set();
@@ -314,7 +314,7 @@ function checkPackage(pkgName, pkgRule, manifest, scopes, problems) {
 function checkWorkspaceMembers(manifest, ignoreFolders, problems) {
   const matchers = ignoreFolders.map((pattern) => ({
     pattern,
-    norm: joinPosix(pattern).replace(/(?:\/\*\*)+$/, ""),
+    norm: pkgDir(pattern).replace(/(?:\/\*\*)+$/, ""),
     matched: false
   }));
   for (const { name, folder } of discoverWorkspacePackages(manifest.root)) {
@@ -322,9 +322,10 @@ function checkWorkspaceMembers(manifest, ignoreFolders, problems) {
     let ignored = false;
     for (const entry of matchers) {
       if (
-        matchesGlob(normFolder, entry.pattern) ||
-        matchesGlob(normFolder, `${entry.norm}/**`) ||
-        normFolder === entry.norm
+        entry.norm !== "" &&
+        (matchesGlob(normFolder, entry.norm) ||
+          matchesGlob(normFolder, `${entry.norm}/**`) ||
+          normFolder === entry.norm)
       ) {
         entry.matched = true;
         ignored = true;

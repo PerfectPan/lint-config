@@ -15,7 +15,7 @@ Renovate run without a tag bump.
   `shadcn/rules.json` are the only source of values; `oxlint-plugin.js` holds the zero-dependency built-in oxlint
   JS rules referenced from `oxlint.json`. `vite-plus.js` exports the lint/format ones (resolving relative `jsPlugins`
   paths against this package) and `defineLint`, which takes the opt-in overrides from `tailwind/index.js` and
-  `shadcn/index.js` and `boundaries/generate.js`; `knip.js` re-exports the Knip policy. `vite-plus.d.ts`, `knip.d.ts`,
+  `shadcn/index.js` and `boundaries/lint/generate.js`; `knip.js` re-exports the Knip policy. `vite-plus.d.ts`, `knip.d.ts`,
   `doc-translations.d.ts`, `vite-config-policy/index.d.ts` and `boundaries/index.d.ts` describe the same data and
   options and must be updated with them.
 - Record the reason for any new rule or flag in `docs/decisions.md`.

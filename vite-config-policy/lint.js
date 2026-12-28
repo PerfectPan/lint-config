@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as eq } from "node:util";
 
-import { boundaryLint } from "../boundaries/generate.js";
+import { boundaryLint } from "../boundaries/lint/generate.js";
 import { shadcnOverrides } from "../shadcn/index.js";
 import { tailwindOverrides, tailwindPlugins } from "../tailwind/index.js";
 import { lint } from "../vite-plus.js";
