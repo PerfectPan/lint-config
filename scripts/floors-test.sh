@@ -115,11 +115,19 @@ expect_pass "vite-plus lint: flat switch over a sum type" "$bin/vp" lint src/fla
 expect_fail "vite-plus lint: function with more than 20 branches (complexity)" "eslint(complexity)" "$bin/vp" lint invalid/complexity.ts
 mkdir -p tmp
 cp invalid/complexity.ts tmp/complexity.test.ts
+cp invalid/unsafe-type-assertion.ts tmp/unsafe-type-assertion.test.ts
 expect_pass "vite-plus lint: test function with more than 20 branches" "$bin/vp" lint tmp/complexity.test.ts
+expect_fail "vite-plus lint: unsafe type assertion" "no-unsafe-type-assertion" "$bin/vp" lint invalid/unsafe-type-assertion.ts
+expect_pass "vite-plus lint: test unsafe type assertion" "$bin/vp" lint tmp/unsafe-type-assertion.test.ts
+printf '%s\n' '{"extends":["../../../../oxlint.json"],"jsPlugins":["../../../../oxlint-plugin.js"],"rules":{"lint-config/no-empty-object-branch":"error"}}' >tmp/empty-obj-oxlint.json
+expect_pass "vite-plus lint: empty-object branch off by default" "$bin/vp" lint invalid/empty-object-branch.ts
+expect_fail "oxlint: opt-in no-empty-object-branch at floor" "lint-config(no-empty-object-branch)" "$bin/oxlint" -c tmp/empty-obj-oxlint.json invalid/empty-object-branch.ts
 
 # typescript floor: the shared tsconfig extends through the package exports and its strict flags report.
 expect_pass "tsc: shared base tsconfig" "$bin/tsc" -p tsc/base.json
 expect_fail "tsc: noUncheckedIndexedAccess" "TS2532" "$bin/tsc" -p tsc/invalid.json
+expect_pass "tsc: opt-in exact-optional tsconfig" "$bin/tsc" -p tsc/exact-optional.json
+expect_fail "tsc: exactOptionalPropertyTypes at floor" "TS2375" "$bin/tsc" -p tsc/exact-optional.invalid.json
 
 # eslint-plugin-better-tailwindcss floor: the tailwind opt-in check loads through defineLint's jsPlugins
 # and the rules compile the fixture stylesheet.
@@ -195,6 +203,25 @@ check_boundaries_vite_config_policy_floor() {
   '
 }
 expect_pass "vite-config-policy: validates boundaries config at the floors" check_boundaries_vite_config_policy_floor
+
+check_unknown_data_floor() {
+  mkdir -p tmp/unknown-data-floor
+  printf '%s\n' '{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":true},"include":["bad.ts"]}' >tmp/unknown-data-floor/tsconfig.json
+  printf '%s\n' 'export const bad = (v: unknown) => typeof v === "string";' 'export function optGeneric<T>(v?: T) { return typeof v === "number"; }' >tmp/unknown-data-floor/bad.ts
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { join } from "node:path";
+    import { checkUnknownData } from "@perfectpan/lint-config/unknown-data";
+    const clean = await checkUnknownData({ tsconfigs: ["tsc/base.json"] });
+    assert.ok(clean.files.length > 0);
+    assert.deepEqual(clean.problems, []);
+    const bad = await checkUnknownData({ root: join(process.cwd(), "tmp/unknown-data-floor"), tsconfigs: ["tsconfig.json"] });
+    assert.equal(bad.problems.length, 2);
+    assert.match(bad.problems[0], /runtime "typeof" check on unknown value/u);
+    assert.match(bad.problems[1], /runtime "typeof" check on unknown value/u);
+  '
+}
+expect_pass "unknown-data: clean pass and typeof detection at typescript@6.0.2 floor" check_unknown_data_floor
 
 if ((failures > 0)); then
   printf '\n%d check(s) failed\n' "$failures"

@@ -366,6 +366,7 @@ describe("checkViteConfigPolicy security regressions", () => {
       "@typescript-eslint/no-use-before-define",
       "@typescript-eslint/eslint-plugin/no-unused-vars",
       "typescript/no-unnecessary-condition",
+      "typescript/no-unsafe-type-assertion",
       "typescript/no-unused-vars",
       "typescript_eslint/no-unused-vars",
       "eslint-plugin-eslint/complexity",

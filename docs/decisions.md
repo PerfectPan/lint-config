@@ -81,6 +81,16 @@ Why each shared setting and opt-in check is what it is. Record the reason for a 
   the rule "is generally unnecessary if using TypeScript". Leaving it on forced an `oxlint-disable` comment at every
   such call.
 
+- **`no-unsafe-type-assertion` is an error in non-test files:** unsafe `as` casts bypass the type checker in the
+  same way as unparsed `unknown` values. It is off in the shared test override (tests often construct partial
+  doubles or negative cases), and locked in `vite-config-policy`. Measured baseline on `agent-kit`: 66 non-test
+  hits.
+
+- **`lint-config/no-empty-object-branch` is opt-in:** it reports any conditional expression whose consequent or
+  alternate is `{}` (`flag ? { id } : {}`), nudging callers to assign `T | undefined` directly on internal objects
+  or pass the full literal through an `omitUndefined` / `definedFields` helper at external boundaries. It stays off
+  by default so consumers enable it explicitly via `defineLint({ rules: { "lint-config/no-empty-object-branch": "error" } })`.
+
 ## File rules
 
 Four rules constrain files rather than code: kebab-case names, at most 400 code lines, sibling source files for
@@ -173,8 +183,8 @@ and trailing-comma options to avoid reformatting its whole history; for example 
 `exactOptionalPropertyTypes` is off by default. It separates an absent property from one set to `undefined`, which
 matters for spreads over defaults and for serialized data, but most component props and parser results pass
 `undefined` through on purpose, and repositories adopting it tended to widen every optional type to `?: T | undefined`,
-which defeats the flag. A repository whose code already distinguishes the two cases turns it on in its own
-`tsconfig.json`. `verbatimModuleSyntax` makes type-only imports explicit, so the emitted imports
+which defeats the flag. A repository whose code already distinguishes the two cases extends
+`@perfectpan/lint-config/tsconfig/exact-optional.json` via array `extends` in its own `tsconfig.json`. `verbatimModuleSyntax` makes type-only imports explicit, so the emitted imports
 match the source. `skipLibCheck` is on because type errors inside dependencies are not actionable. `target` is
 `ES2022`.
 
@@ -190,6 +200,25 @@ fixture install runs `--no-frozen-lockfile`: pnpm's frozen check rejects a lockf
 an ancestor workspace regardless of freshness, and the exact pins in the fixture's package.json plus the
 pinned-version audit make a re-resolve safe. The typescript floor is 6.0.2, not 6.0.0, because npm has no stable
 6.0.0 or 6.0.1 release — only `6.0.0-beta`, `6.0.0-dev.*` and `6.0.1-rc` prereleases.
+
+## Unknown-data boundary check
+
+`@perfectpan/lint-config/unknown-data` catches runtime `typeof`, `in`, and `Array.isArray` (including
+`globalThis.Array.isArray`) checks on `unknown`, `any`, and unconstrained generic type parameters (`<T>`) so
+external input is parsed with a schema at the boundary instead of probed ad hoc throughout business logic.
+
+- **Two TypeScript backends, zero runtime dependencies:** resolves the consumer's `typescript` peer (`>=6.0.2`).
+  On TS 7 it uses `typescript/unstable/sync` and `typescript/unstable/ast`, batching `getTypeAtLocation` per file;
+  on TS 6 it falls back to `createProgram` and `getTypeChecker`. Error types are excluded so `typeof UndeclaredGlobal !== "undefined"`
+  does not report as `any`.
+- **Four exception classes:** `brand-guard`, `deep-freeze`, `known-union`, and `weak-collection`. Directives use
+  `unknown-data-allow: <kind> -- <reason>` in line or block/JSDoc comments. Trailing same-line comments scope to
+  that line; leading comments skip comment-only lines (including JSDoc) and attach to the largest AST unit starting
+  on the first following code line (falling back to that line when the node is a container/declaration such as
+  `import` or `class`). Text inside strings, template literal segments, regex literals, and JSX text is ignored.
+- **Fail-closed directive checks:** malformed `unknown-data-allow` comments and unused valid directives are both
+  reported as problems so exemptions stay accurate.
+- **Measured baseline on `agent-kit`:** 56 non-test hits (55 `unknown`/`any` + 1 unconstrained `TypeParameter`).
 
 ## Duplicate detection
 

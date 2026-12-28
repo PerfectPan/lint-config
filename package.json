@@ -19,6 +19,7 @@
     "./tsconfig/base.json": "./tsconfig/base.json",
     "./tsconfig/node.json": "./tsconfig/node.json",
     "./tsconfig/bundler.json": "./tsconfig/bundler.json",
+    "./tsconfig/exact-optional.json": "./tsconfig/exact-optional.json",
     "./knip": {
       "types": "./knip.d.ts",
       "default": "./knip.js"
@@ -39,6 +40,10 @@
       "types": "./boundaries/index.d.ts",
       "default": "./boundaries/index.js"
     },
+    "./unknown-data": {
+      "types": "./unknown-data/index.d.ts",
+      "default": "./unknown-data/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -57,6 +62,7 @@
     "vite-plus.d.ts",
     "vite-config-policy",
     "boundaries",
+    "unknown-data",
     "docs",
     "tailwind",
     "shadcn"

@@ -1,0 +1,7 @@
+{
+  "extends": ["@perfectpan/lint-config/tsconfig/base.json", "@perfectpan/lint-config/tsconfig/exact-optional.json"],
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["../src/**/*.ts"]
+}

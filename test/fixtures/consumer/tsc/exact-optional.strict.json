@@ -1,0 +1,4 @@
+{
+  "extends": "./exact-optional.json",
+  "include": ["../invalid/exact-optional.ts"]
+}

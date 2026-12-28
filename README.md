@@ -17,18 +17,20 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 
 ## Files
 
-| Export                                          | What it is                                                                           |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `@perfectpan/lint-config/jscpd.json`            | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0)     |
-| `@perfectpan/lint-config/jscpd-audit.json`      | jscpd audit profile: adds token-level renamed clones, no default threshold           |
-| `@perfectpan/lint-config/tsconfig/base.json`    | strict compiler options without module, output, `types` or `include` choices         |
-| `@perfectpan/lint-config/tsconfig/node.json`    | `base.json` + `module`/`moduleResolution` `NodeNext`                                 |
-| `@perfectpan/lint-config/tsconfig/bundler.json` | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`                  |
-| `@perfectpan/lint-config/knip`                  | ESM module exporting the shared Knip policy (hints fail the run)                     |
-| `@perfectpan/lint-config/doc-translations`      | ESM module checking that translated Markdown documents match their sources           |
-| `@perfectpan/lint-config/vite-plus`             | ESM module exporting the shared `lint` and `fmt` baselines and `defineLint`          |
-| `@perfectpan/lint-config/vite-config-policy`    | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline      |
-| `@perfectpan/lint-config/boundaries`            | ESM module for manifest-driven architecture boundary linting, checks and case runner |
+| Export                                                 | What it is                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `@perfectpan/lint-config/jscpd.json`                   | jscpd gate profile: exact and AST-similar function duplicates fail (threshold 0)     |
+| `@perfectpan/lint-config/jscpd-audit.json`             | jscpd audit profile: adds token-level renamed clones, no default threshold           |
+| `@perfectpan/lint-config/tsconfig/base.json`           | strict compiler options without module, output, `types` or `include` choices         |
+| `@perfectpan/lint-config/tsconfig/node.json`           | `base.json` + `module`/`moduleResolution` `NodeNext`                                 |
+| `@perfectpan/lint-config/tsconfig/bundler.json`        | `base.json` + `ESNext`/`Bundler` resolution, JSON imports, `noEmit`                  |
+| `@perfectpan/lint-config/tsconfig/exact-optional.json` | opt-in fragment enabling `exactOptionalPropertyTypes` via array `extends`            |
+| `@perfectpan/lint-config/knip`                         | ESM module exporting the shared Knip policy (hints fail the run)                     |
+| `@perfectpan/lint-config/doc-translations`             | ESM module checking that translated Markdown documents match their sources           |
+| `@perfectpan/lint-config/vite-plus`                    | ESM module exporting the shared `lint` and `fmt` baselines and `defineLint`          |
+| `@perfectpan/lint-config/vite-config-policy`           | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline      |
+| `@perfectpan/lint-config/boundaries`                   | ESM module for manifest-driven architecture boundary linting, checks and case runner |
+| `@perfectpan/lint-config/unknown-data`                 | ESM module checking runtime `typeof`/`in`/`Array.isArray` on `unknown`/`any` values  |
 
 The package has no runtime dependencies. `oxlint`, `oxlint-tsgolint`, `oxfmt`, `typescript`, `vite-plus`,
 `eslint-plugin-better-tailwindcss`, `eslint-plugin-boundaries`, `eslint-import-resolver-typescript`, `eslint`,
@@ -92,7 +94,17 @@ plain `jsPlugins: []`, `rules: {}` or `overrides: []` replaces the shared ones. 
 ```
 
 Use `tsconfig/bundler.json` for code built by Vite, tsdown or another bundler, and `tsconfig/base.json` when the
-repository sets `module` itself. TypeScript resolves the package specifier through the `exports` map.
+repository sets `module` itself. TypeScript resolves the package specifier through the `exports` map. To opt into
+`exactOptionalPropertyTypes`, use array `extends`:
+
+```json
+{
+  "extends": [
+    "@perfectpan/lint-config/tsconfig/node.json",
+    "@perfectpan/lint-config/tsconfig/exact-optional.json"
+  ]
+}
+```
 
 ### Duplicate detection (jscpd)
 
@@ -249,9 +261,33 @@ Renovate reads these presets directly from GitHub via `extends`, so repositories
 
 The preset rules and their reasons are in [docs/decisions.md](docs/decisions.md#renovate-presets).
 
+### Unknown-data boundary check
+
+`@perfectpan/lint-config/unknown-data` uses the consumer's `typescript` peer (`>=6.0.2`, supporting both TS 7
+`unstable/sync` and TS 6 `createProgram`) to fail runtime `typeof`, `in`, and `Array.isArray` checks on `unknown`,
+`any`, or unconstrained type parameters outside tests.
+
+```ts
+import { checkUnknownData } from "@perfectpan/lint-config/unknown-data";
+
+const result = await checkUnknownData({ tsconfigs: ["tsconfig.json"], exclude: ["src/generated/**"] });
+if (result.problems.length > 0) {
+  throw new Error(result.problems.join("\n"));
+}
+```
+
+Permitted exceptions use `// unknown-data-allow: <kind> -- <reason>` with one of four kinds:
+
+- `brand-guard`: nominal or branded-type runtime guard.
+- `deep-freeze`: recursive runtime freezing of arbitrary object graphs.
+- `known-union`: narrowed caller contract where the static type is temporarily widened.
+- `weak-collection`: `WeakMap`/`WeakSet` object-key guard.
+
 ## Opt-in checks
 
 `defineLint` takes three opt-in checks. Each is off unless its option is given (`false` also turns it off).
+Repositories that want to ban ternary empty-object branches (`flag ? { a } : {}`) can also opt into
+`"lint-config/no-empty-object-branch": "error"` in `defineLint({ rules: { ... } })`.
 
 - `tailwind: { stylesheets, literalValues }` checks Tailwind CSS v4 classes against each stylesheet's theme: unknown,
   conflicting, duplicate, non-canonical and concatenated classes, and literal colours or lengths in arbitrary values

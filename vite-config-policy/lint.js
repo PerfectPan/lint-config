@@ -25,7 +25,7 @@ const ALIAS_MAP = {
 const LOCKED_RULES = new Set(
   (
     "complexity max-lines max-lines-per-function max-depth curly no-unused-vars no-use-before-define " +
-    "no-unnecessary-condition no-unsafe-optional-chaining lint-config/no-conditional-undefined-spread lint-config/no-orphan-colocated-test"
+    "no-unnecessary-condition no-unsafe-optional-chaining no-unsafe-type-assertion lint-config/no-conditional-undefined-spread lint-config/no-orphan-colocated-test"
   ).split(" ")
 );
 

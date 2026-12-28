@@ -62,6 +62,8 @@ check_lint() {
   expect_pass "$label: test nesting deeper than 4" "$@" tmp/deep-nesting.test.ts
   expect_fail "$label: conditional empty-object spread (ternary)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-ternary.ts
   expect_fail "$label: conditional object spread (&&)" "lint-config(no-conditional-undefined-spread)" "$@" invalid/conditional-spread-logical.ts
+  expect_fail "$label: unsafe type assertion" "no-unsafe-type-assertion" "$@" invalid/unsafe-type-assertion.ts
+  expect_pass "$label: test unsafe type assertion" "$@" tmp/unsafe-type-assertion.test.ts
   expect_fail "$label: orphan colocated test under src/" "lint-config(no-orphan-colocated-test)" "$@" tmp/src/orphan.test.ts
   expect_pass "$label: fixture test under test/.../src/ is excluded" "$@" tmp/test/fixtures/src/fixture.test.ts
   expect_fail "$label: two components in one .tsx" "react(no-multi-comp)" "$@" invalid/two-components.tsx
@@ -158,10 +160,15 @@ cp tmp/long-function.ts tmp/long-function.test.ts
 
 cp invalid/deep-nesting.ts tmp/deep-nesting.test.ts
 cp invalid/complexity.ts tmp/complexity.test.ts
+cp invalid/unsafe-type-assertion.ts tmp/unsafe-type-assertion.test.ts
 printf 'export const orphanTest = true;\n' >tmp/src/orphan.test.ts
 printf 'export const fixtureTest = true;\n' >tmp/test/fixtures/src/fixture.test.ts
 
 check_lint "vite-plus lint" "$bin/vp" lint
+printf '%s\n' '{"extends":["../../../../oxlint.json"],"jsPlugins":["../../../../oxlint-plugin.js"],"rules":{"lint-config/no-empty-object-branch":"error"}}' >tmp/empty-obj-oxlint.json
+expect_pass "vite-plus lint: empty-object branch off by default" "$bin/vp" lint invalid/empty-object-branch.ts
+expect_fail "oxlint: opt-in no-empty-object-branch rejects ternary empty object" "lint-config(no-empty-object-branch)" "$bin/oxlint" -c tmp/empty-obj-oxlint.json invalid/empty-object-branch.ts
+expect_pass "oxlint: opt-in no-empty-object-branch passes clean source" "$bin/oxlint" -c tmp/empty-obj-oxlint.json src
 expect_pass "react override turns off every react rule except no-multi-comp" check_react_override
 expect_pass "removed exports stay unexported" check_removed_exports
 
@@ -191,10 +198,14 @@ for variant in base node bundler; do
   expect_pass "tsc tsconfig/$variant.json" "$bin/tsc" -p "tsc/$variant.json"
   expect_fail "tsc tsconfig/$variant.json strict flags" "TS2532" "$bin/tsc" -p "tsc/$variant.strict.json"
 done
+expect_pass "tsc tsconfig/exact-optional.json" "$bin/tsc" -p tsc/exact-optional.json
+expect_fail "tsc tsconfig/exact-optional.json strict flags" "TS2375" "$bin/tsc" -p tsc/exact-optional.strict.json
 
-expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy)" "$bin/tsc" -p tsc/config-files.json
+expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy, unknown-data)" "$bin/tsc" -p tsc/config-files.json
 expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../../doc-translations/doc-translations.test.mjs
 expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, boundaries, and allowOverrides" node --test ../../vite-config-policy/vite-config-policy.test.mjs
+expect_pass "unknown-data: clean consumer sources pass (TS 7)" node --input-type=module -e 'import assert from "node:assert/strict"; import { checkUnknownData } from "@perfectpan/lint-config/unknown-data"; const r = await checkUnknownData({ tsconfigs: ["tsc/node.json"] }); assert.ok(r.files.length > 0); assert.deepEqual(r.problems, []);'
+expect_pass "unknown-data: unit and directive suite" node --test ../../unknown-data/unknown-data.test.mjs
 
 # The boundaries fixture: exercises @perfectpan/lint-config/boundaries (types, generator, checkManifest,
 # missingBoundaryRules and createCaseRunner across every tag and context kind).

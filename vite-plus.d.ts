@@ -25,6 +25,7 @@ export declare const lint: {
     "max-lines": ["error", { max: number; skipBlankLines: boolean; skipComments: boolean }];
     "max-lines-per-function": ["error", { max: number; skipBlankLines: boolean; skipComments: boolean }];
     "no-unsafe-optional-chaining": "error";
+    "no-unsafe-type-assertion": "error";
     "no-unnecessary-condition": ["error", { allowConstantLoopConditions: "always" }];
     "no-unused-vars": "error";
     "no-use-before-define": ["error", { functions: boolean }];
