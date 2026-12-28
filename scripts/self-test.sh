@@ -184,6 +184,12 @@ expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-transla
 expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../doc-translations/doc-translations.test.mjs
 expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, allowOverrides, and CLI" node --test ../vite-config-policy/vite-config-policy.test.mjs
 
+# The boundaries fixture: exercises @perfectpan/lint-config/boundaries (types, generator, checkManifest,
+# missingBoundaryRules and createCaseRunner across every tag and context kind).
+expect_pass "boundaries: tsc fixture config and test script" sh -c 'cd ../boundaries && ./node_modules/.bin/tsc --noEmit -p tsconfig.json'
+expect_pass "boundaries: vp lint clean fixture" sh -c 'cd ../boundaries && ./node_modules/.bin/vp lint'
+expect_pass "boundaries: checkManifest, missingBoundaryRules and createCaseRunner lint cases" node ../boundaries/run-tests.ts
+
 # The quality fixture: the two jscpd profiles and the shared Knip policy, each proven against real scans
 # with consumer-owned roots and ignores. Reports live under the gitignored tmp/ tree and are removed even
 # when a case fails.

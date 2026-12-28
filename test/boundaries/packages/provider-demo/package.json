@@ -1,0 +1,12 @@
+{
+  "name": "@fixture/provider-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fixture/kit": "workspace:*"
+  },
+  "exports": {
+    "./hooks": "./src/hooks.ts",
+    "./usage": "./src/usage.ts"
+  }
+}

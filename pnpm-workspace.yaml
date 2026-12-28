@@ -1,3 +1,4 @@
 packages:
+  - test/boundaries
   - test/consumer
   - test/quality

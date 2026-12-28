@@ -1,0 +1,11 @@
+{
+  "name": "@fixture/ext-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fixture/kit": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

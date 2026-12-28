@@ -1,0 +1,11 @@
+{
+  "name": "@fixture/kit",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./spi": "./src/spi.ts",
+    "./util": "./src/util.ts"
+  }
+}

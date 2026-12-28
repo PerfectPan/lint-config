@@ -1,0 +1,13 @@
+{
+  "name": "@fixture/app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@fixture/ext-demo": "workspace:*",
+    "@fixture/kit": "workspace:*",
+    "@fixture/port": "workspace:*",
+    "fake-names": "0.0.0",
+    "fake-sdk": "0.0.0",
+    "fake-util": "0.0.0"
+  }
+}
