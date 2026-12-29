@@ -482,5 +482,11 @@ so dependency-update policies live in one place rather than being duplicated acr
 - **`lock-file-maintenance` opt-in preset:** sets `minimumReleaseAgeBehaviour: "timestamp-optional"` so
   `renovate/stability-days` does not stay pending on packages without release timestamps, and remaps the resulting
   notice to `info` so it stays off the Dependency Dashboard.
-- **`matchDatasources: ["node-version"]` disabled:** Node runtime pins move deliberately across `.node-version`,
-  `engines`, `devEngines.runtime`, and workflows together rather than via isolated workflow PRs.
+- **`matchDatasources: ["node-version"]` and `uses-with` Node inputs disabled:** Node runtime pins move deliberately
+  across `.node-version`, `engines`, `devEngines.runtime`, and workflows together rather than via isolated workflow
+  PRs; `github-actions` `uses-with` entries for `node` and `actions/node-versions` are disabled in a separate rule
+  (since Renovate ANDs `match*` selectors on one rule) because `actions/setup-node` resolves `actions/node-versions`
+  via the `github-releases` datasource rather than the `node-version` datasource.
+- **`overrides` majors disabled:** `major` updates on `overrides`, `pnpm.overrides`, and
+  `pnpm-workspace.overrides` are disabled because security-floor overrides patch within a major; forcing a new major
+  onto transitive callers can break them.

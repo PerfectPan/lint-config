@@ -242,8 +242,9 @@ Renovate reads these presets directly from GitHub via `extends`, so repositories
 - `github>PerfectPan/lint-config//renovate/default` — shared npm + GitHub Actions managers, Monday `00:00–06:59
   Asia/Shanghai` schedule, 7-day `minimumReleaseAge`, 2-day `vulnerabilityAlerts.minimumReleaseAge` (above pnpm's
   1-day install policy), grouped minor/patch and major npm PRs, grouped pnpm and GitHub Actions minor/patch PRs, and
-  disabled bot bumps for Node versions, `engines`, `devEngines.runtime`, `peerDependencies`, major `@types/node`, and
-  `@perfectpan/lint-config`.
+  disabled bot bumps for Node versions (including `uses-with` Node inputs), `engines`, `devEngines.runtime`,
+  `peerDependencies`, major `overrides` (`overrides`, `pnpm.overrides`, `pnpm-workspace.overrides`), major
+  `@types/node`, and `@perfectpan/lint-config`.
 - `github>PerfectPan/lint-config//renovate/vite-plus-manual` — disables bot PRs for `vite-plus`, `vite`, `vitest`,
   `@vitest/**`, and `@voidzero-dev/vite-plus-core` so the toolchain upgrades together with `vp migrate`.
 - `github>PerfectPan/lint-config//renovate/lock-file-maintenance` — enables monthly lockfile refresh on the 1st of each

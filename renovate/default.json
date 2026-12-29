@@ -31,6 +31,13 @@
       "enabled": false
     },
     {
+      "description": "actions/setup-node's node-version input resolves actions/node-versions via the github-releases datasource under uses-with rather than the node-version datasource.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with"],
+      "matchPackageNames": ["node", "actions/node-versions"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "npm minor and patch"
@@ -46,6 +53,12 @@
     },
     {
       "matchDepTypes": ["engines", "devEngines.runtime", "peerDependencies"],
+      "enabled": false
+    },
+    {
+      "description": "Security-floor overrides patch within a major; forcing a new major onto transitive callers can break them.",
+      "matchDepTypes": ["overrides", "pnpm.overrides", "pnpm-workspace.overrides"],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     },
     {
