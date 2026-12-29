@@ -198,8 +198,8 @@ stops working fails before a consumer hits it. The fixture's smoke also compares
 peerDependencies, so raising a floor without re-pinning the fixture fails instead of leaving the floor unproven. The
 fixture install runs `--no-frozen-lockfile`: pnpm's frozen check rejects a lockfile whose `file:../../..` link points at
 an ancestor workspace regardless of freshness, and the exact pins in the fixture's package.json plus the
-pinned-version audit make a re-resolve safe. The typescript floor is 6.0.2, not 6.0.0, because npm has no stable
-6.0.0 or 6.0.1 release — only `6.0.0-beta`, `6.0.0-dev.*` and `6.0.1-rc` prereleases.
+pinned-version audit make a re-resolve safe. The typescript floor is 7.0.2, not 7.0.0, because npm has no stable 7.0.0 or 7.0.1 release — only `7.0.1-rc`
+prerelease.
 
 ## Unknown-data boundary check
 
@@ -207,10 +207,11 @@ pinned-version audit make a re-resolve safe. The typescript floor is 6.0.2, not 
 `globalThis.Array.isArray`) checks on `unknown`, `any`, and unconstrained generic type parameters (`<T>`) so
 external input is parsed with a schema at the boundary instead of probed ad hoc throughout business logic.
 
-- **Two TypeScript backends, zero runtime dependencies:** resolves the consumer's `typescript` peer (`>=6.0.2`).
-  On TS 7 it uses `typescript/unstable/sync` and `typescript/unstable/ast`, batching `getTypeAtLocation` per file;
-  on TS 6 it falls back to `createProgram` and `getTypeChecker`. Error types are excluded so `typeof UndeclaredGlobal !== "undefined"`
-  does not report as `any`.
+- **TypeScript 7 native compiler API backend, zero runtime dependencies:** resolves the consumer's `typescript`
+  peer (`>=7.0.2`), or `@typescript/native` when a workspace keeps `typescript` 6 solely for declaration emit.
+  On TS 7.1+ it uses `{sync,ast}` with `api.createSnapshot` and `snap.getConfiguredProject`; on TS 7.0 it uses
+  `unstable/{sync,ast}` with `api.updateSnapshot` and `snap.getProject`, batching `getTypeAtLocation` per file.
+  Error types are excluded so `typeof UndeclaredGlobal !== "undefined"` does not report as `any`.
 - **Four exception classes:** `brand-guard`, `deep-freeze`, `known-union`, and `weak-collection`. Directives use
   `unknown-data-allow: <kind> -- <reason>` in line or block/JSDoc comments. Trailing same-line comments scope to
   that line; leading comments skip comment-only lines (including JSDoc) and attach to the largest AST unit starting

@@ -8,7 +8,7 @@ The package is not published to npm. Install it as a git dependency pinned to a 
 ```json
 {
   "devDependencies": {
-    "@perfectpan/lint-config": "github:PerfectPan/lint-config#v0.13.0"
+    "@perfectpan/lint-config": "github:PerfectPan/lint-config#v0.14.0"
   }
 }
 ```
@@ -263,9 +263,9 @@ The preset rules and their reasons are in [docs/decisions.md](docs/decisions.md#
 
 ### Unknown-data boundary check
 
-`@perfectpan/lint-config/unknown-data` uses the consumer's `typescript` peer (`>=6.0.2`, supporting both TS 7
-`unstable/sync` and TS 6 `createProgram`) to fail runtime `typeof`, `in`, and `Array.isArray` checks on `unknown`,
-`any`, or unconstrained type parameters outside tests.
+`@perfectpan/lint-config/unknown-data` uses the consumer's `typescript` peer (`>=7.0.2`, supporting TS 7.1+
+`typescript/{sync,ast}`, TS 7.0 `typescript/unstable/{sync,ast}`, and the `@typescript/native` alias) to fail runtime
+`typeof`, `in`, and `Array.isArray` checks on `unknown`, `any`, or unconstrained type parameters outside tests.
 
 ```ts
 import { checkUnknownData } from "@perfectpan/lint-config/unknown-data";

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -9,7 +10,8 @@ import { checkUnknownData } from "../../unknown-data/index.js";
 const tempDirs = [];
 
 function makeWorkspace(files) {
-  const dir = mkdtempSync(join(tmpdir(), "unknown-data-test-"));
+  // Mixed case guards TS 7.1 getConfiguredProject path normalization on case-insensitive filesystems.
+  const dir = mkdtempSync(join(tmpdir(), "UnknownData-Test-"));
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const full = join(dir, rel);
@@ -318,5 +320,40 @@ describe("checkUnknownData", () => {
     });
     assert.deepEqual(anchored.files, ["src/index.ts"]);
     assert.equal(anchored.problems.length, 1);
+  });
+
+  it("rejects TypeScript 6 without @typescript/native and resolves @typescript/native alias when present", async () => {
+    const req = createRequire(join(process.cwd(), "package.json"));
+    const ts7Dir = dirname(req.resolve("typescript/package.json"));
+    const ts6Pkg = JSON.stringify({
+      name: "typescript",
+      version: "6.0.3"
+    });
+
+    const ts6OnlyRoot = makeWorkspace({
+      "tsconfig.json": BASE_TSCONFIG,
+      "src/check.ts": 'export const check = (v: unknown) => typeof v === "string";\n',
+      "node_modules/typescript/package.json": ts6Pkg,
+      "node_modules/typescript/index.js": "export {};\n"
+    });
+
+    const rejected = await checkUnknownData({ root: ts6OnlyRoot });
+    assert.deepEqual(rejected.problems, [
+      'unknown-data: resolved "typescript" package does not expose sync or unstable/sync (requires TypeScript >=7.0.2)'
+    ]);
+
+    const withNativeRoot = makeWorkspace({
+      "tsconfig.json": BASE_TSCONFIG,
+      "src/check.ts": 'export const check = (v: unknown) => typeof v === "string";\n',
+      "node_modules/typescript/package.json": ts6Pkg,
+      "node_modules/typescript/index.js": "export {};\n"
+    });
+    mkdirSync(join(withNativeRoot, "node_modules/@typescript"), { recursive: true });
+    symlinkSync(ts7Dir, join(withNativeRoot, "node_modules/@typescript/native"), "dir");
+
+    const withNative = await checkUnknownData({ root: withNativeRoot });
+    assert.deepEqual(withNative.files, ["src/check.ts"]);
+    assert.equal(withNative.problems.length, 1);
+    assert.match(withNative.problems[0], /^src\/check\.ts:1:38: runtime "typeof" check on unknown value/u);
   });
 });

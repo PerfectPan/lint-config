@@ -2,13 +2,24 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 
-function resolveTypescript(root, absTsconfigs) {
-  const candidates = [...absTsconfigs, join(root, "package.json"), import.meta.url];
-  for (const candidate of candidates) {
+const TS_PACKAGE_NAMES = ["typescript", "@typescript/native"];
+const TS7_SUBPATH_PAIRS = [
+  ["sync", "ast"],
+  ["unstable/sync", "unstable/ast"]
+];
+
+function tryResolveTs7Pair(req, pkgName, pkgDir) {
+  const isInsidePkg = (resolved) => {
+    const rel = relative(pkgDir, resolved);
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  };
+  for (const [syncSub, astSub] of TS7_SUBPATH_PAIRS) {
     try {
-      const req = createRequire(candidate);
-      req.resolve("typescript");
-      return req;
+      const syncPath = req.resolve(`${pkgName}/${syncSub}`);
+      const astPath = req.resolve(`${pkgName}/${astSub}`);
+      if (isInsidePkg(syncPath) && isInsidePkg(astPath)) {
+        return { syncPath, astPath };
+      }
     } catch {
       continue;
     }
@@ -16,10 +27,41 @@ function resolveTypescript(root, absTsconfigs) {
   return undefined;
 }
 
-function classifyType(type, TypeFlags, isError, getBaseConstraint, getUnionMembers) {
-  if (!type || isError(type)) {
+function resolveTypescriptBackend(root, absTsconfigs) {
+  const candidates = [...absTsconfigs, join(root, "package.json"), import.meta.url];
+  for (const candidate of candidates) {
+    let req;
+    try {
+      req = createRequire(candidate);
+    } catch {
+      continue;
+    }
+    let foundTypescriptPkg = false;
+    for (const pkgName of TS_PACKAGE_NAMES) {
+      let pkgJsonPath;
+      try {
+        pkgJsonPath = req.resolve(`${pkgName}/package.json`);
+      } catch {
+        continue;
+      }
+      foundTypescriptPkg = true;
+      const resolved = tryResolveTs7Pair(req, pkgName, dirname(pkgJsonPath));
+      if (resolved) {
+        return { foundTypescriptPkg: true, ...resolved };
+      }
+    }
+    if (foundTypescriptPkg) {
+      return { foundTypescriptPkg: true };
+    }
+  }
+  return { foundTypescriptPkg: false };
+}
+
+function classifyType(type, sync, checker) {
+  if (!type || sync.isErrorType(type)) {
     return undefined;
   }
+  const { TypeFlags } = sync;
   if ((type.flags & TypeFlags.Any) !== 0) {
     return "any";
   }
@@ -27,8 +69,8 @@ function classifyType(type, TypeFlags, isError, getBaseConstraint, getUnionMembe
     return "unknown";
   }
   if ((type.flags & TypeFlags.TypeParameter) !== 0) {
-    const base = getBaseConstraint(type);
-    if (base && isError(base)) {
+    const base = checker.getBaseConstraintOfType(type);
+    if (base && sync.isErrorType(base)) {
       return undefined;
     }
     if (!base || (base.flags & TypeFlags.Unknown) !== 0) {
@@ -40,8 +82,8 @@ function classifyType(type, TypeFlags, isError, getBaseConstraint, getUnionMembe
   }
   if ((type.flags & TypeFlags.Union) !== 0) {
     let seen;
-    for (const member of getUnionMembers(type)) {
-      const label = classifyType(member, TypeFlags, isError, getBaseConstraint, getUnionMembers);
+    for (const member of type.getTypes() ?? []) {
+      const label = classifyType(member, sync, checker);
       if (label === "any") {
         return "any";
       }
@@ -67,33 +109,28 @@ function analyzeTs7Project(project, sync, ast, onSourceFile) {
     ) {
       continue;
     }
-    onSourceFile(sf, ast.SyntaxKind, (targets) => {
-      const types = checker.getTypeAtLocation(targets);
-      return types.map((type) =>
-        classifyType(
-          type,
-          sync.TypeFlags,
-          (candidate) => sync.isErrorType(candidate),
-          (typeParam) => checker.getBaseConstraintOfType(typeParam),
-          (union) => union.getTypes() ?? []
-        )
-      );
-    });
+    onSourceFile(sf, ast.SyntaxKind, (targets) =>
+      checker.getTypeAtLocation(targets).map((type) => classifyType(type, sync, checker))
+    );
   }
 }
 
-async function runTs7Backend(req, root, absTsconfigs, onSourceFile, problems) {
-  const syncPath = req.resolve("typescript/unstable/sync");
-  const astPath = req.resolve("typescript/unstable/ast");
+async function runTs7Backend(syncPath, astPath, root, absTsconfigs, onSourceFile, problems) {
   const sync = await import(pathToFileURL(syncPath).href);
   const ast = await import(pathToFileURL(astPath).href);
   const api = new sync.API({ cwd: root });
 
   try {
-    const snap = api.updateSnapshot({ openProjects: absTsconfigs });
+    const snap =
+      typeof api.createSnapshot === "function"
+        ? api.createSnapshot({ openProjects: absTsconfigs })
+        : api.updateSnapshot({ openProjects: absTsconfigs });
     try {
       for (const cfgPath of absTsconfigs) {
-        const project = snap.getProject(cfgPath);
+        const project =
+          typeof snap.getConfiguredProject === "function"
+            ? snap.getConfiguredProject(cfgPath)
+            : snap.getProject(cfgPath);
         if (!project) {
           problems.push(`${cfgPath}: failed to load project with TypeScript 7`);
           continue;
@@ -112,74 +149,17 @@ async function runTs7Backend(req, root, absTsconfigs, onSourceFile, problems) {
   }
 }
 
-function formatDiagnostic(ts, diagnostic) {
-  return ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-}
-
-function runTs6Backend(req, absTsconfigs, onSourceFile, problems) {
-  const ts = req("typescript");
-  if (typeof ts?.createProgram !== "function") {
-    problems.push('unknown-data: resolved "typescript" package does not expose createProgram or unstable/sync');
-    return;
-  }
-
-  for (const cfgPath of absTsconfigs) {
-    const cfg = ts.readConfigFile(cfgPath, ts.sys.readFile);
-    if (cfg.error) {
-      problems.push(`${cfgPath}: ${formatDiagnostic(ts, cfg.error)}`);
-      continue;
-    }
-    const parsed = ts.parseJsonConfigFileContent(cfg.config, ts.sys, dirname(cfgPath));
-    for (const error of parsed.errors) {
-      problems.push(`${cfgPath}: ${formatDiagnostic(ts, error)}`);
-    }
-    const program = ts.createProgram(parsed.fileNames, parsed.options);
-    const checker = program.getTypeChecker();
-    const sourceFiles = [...program.getSourceFiles()].sort((a, b) => a.fileName.localeCompare(b.fileName));
-    for (const sf of sourceFiles) {
-      if (
-        sf.isDeclarationFile ||
-        program.isSourceFileFromExternalLibrary(sf) ||
-        program.isSourceFileDefaultLibrary(sf)
-      ) {
-        continue;
-      }
-      onSourceFile(sf, ts.SyntaxKind, (targets) =>
-        targets.map((target) =>
-          classifyType(
-            checker.getTypeAtLocation(target),
-            ts.TypeFlags,
-            (candidate) => candidate.intrinsicName === "error",
-            (typeParam) => checker.getBaseConstraintOfType(typeParam),
-            (union) => union.types
-          )
-        )
+export async function runWithTypescriptBackend(root, absTsconfigs, onSourceFile, problems) {
+  const { foundTypescriptPkg, syncPath, astPath } = resolveTypescriptBackend(root, absTsconfigs);
+  if (!syncPath || !astPath) {
+    if (!foundTypescriptPkg) {
+      problems.push('unknown-data: could not resolve peer dependency "typescript" (>=7.0.2)');
+    } else {
+      problems.push(
+        'unknown-data: resolved "typescript" package does not expose sync or unstable/sync (requires TypeScript >=7.0.2)'
       );
     }
-  }
-}
-
-export async function runWithTypescriptBackend(root, absTsconfigs, onSourceFile, problems) {
-  const req = resolveTypescript(root, absTsconfigs);
-  if (!req) {
-    problems.push('unknown-data: could not resolve peer dependency "typescript" (>=6.0.2)');
     return;
   }
-  const tsPkgDir = dirname(req.resolve("typescript/package.json"));
-  const isInsideTsPkg = (resolved) => {
-    const rel = relative(tsPkgDir, resolved);
-    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-  };
-  let hasTs7 = false;
-  try {
-    hasTs7 =
-      isInsideTsPkg(req.resolve("typescript/unstable/sync")) && isInsideTsPkg(req.resolve("typescript/unstable/ast"));
-  } catch {
-    hasTs7 = false;
-  }
-  if (hasTs7) {
-    await runTs7Backend(req, root, absTsconfigs, onSourceFile, problems);
-    return;
-  }
-  runTs6Backend(req, absTsconfigs, onSourceFile, problems);
+  await runTs7Backend(syncPath, astPath, root, absTsconfigs, onSourceFile, problems);
 }

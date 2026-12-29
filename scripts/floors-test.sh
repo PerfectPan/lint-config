@@ -221,7 +221,7 @@ check_unknown_data_floor() {
     assert.match(bad.problems[1], /runtime "typeof" check on unknown value/u);
   '
 }
-expect_pass "unknown-data: clean pass and typeof detection at typescript@6.0.2 floor" check_unknown_data_floor
+expect_pass "unknown-data: clean pass and typeof detection at typescript@7.0.2 floor" check_unknown_data_floor
 
 if ((failures > 0)); then
   printf '\n%d check(s) failed\n' "$failures"
