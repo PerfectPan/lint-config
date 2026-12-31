@@ -1,4 +1,106 @@
-import { matchesGlob } from "node:path";
+import { matchesGlob, posix } from "node:path";
+
+/** Normalize a relative POSIX path (resolves `./`, `//`, `\\`, trims outer slashes; `"."` -> `""`). */
+export function normalizeRelPath(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const normalized = posix.normalize(value.replaceAll("\\", "/")).replace(/^\/+|\/+$/g, "");
+  return normalized === "." ? "" : normalized;
+}
+
+function expandRangeBody(body) {
+  const numMatch = /^(-?\d+)\.\.(-?\d+)$/u.exec(body);
+  if (numMatch !== null) {
+    const rawStart = numMatch[1];
+    const rawEnd = numMatch[2];
+    const start = Number(rawStart);
+    const end = Number(rawEnd);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || Math.abs(end - start) > 256) {
+      return undefined;
+    }
+    const padded = /^(-?)0\d/u.test(rawStart) || /^(-?)0\d/u.test(rawEnd);
+    const width = padded ? Math.max(rawStart.length, rawEnd.length) : 0;
+    const fmt = (n) =>
+      width > 0
+        ? n < 0
+          ? `-${String(-n).padStart(Math.max(0, width - 1), "0")}`
+          : String(n).padStart(width, "0")
+        : String(n);
+    const step = start <= end ? 1 : -1;
+    const out = [];
+    for (let n = start; step > 0 ? n <= end : n >= end; n += step) {
+      out.push(fmt(n));
+    }
+    return out;
+  }
+  const charMatch = /^([A-Za-z])\.\.([A-Za-z])$/u.exec(body);
+  if (charMatch !== null) {
+    const startCode = charMatch[1].charCodeAt(0);
+    const endCode = charMatch[2].charCodeAt(0);
+    const sameCase =
+      (startCode >= 65 && startCode <= 90 && endCode >= 65 && endCode <= 90) ||
+      (startCode >= 97 && startCode <= 122 && endCode >= 97 && endCode <= 122);
+    if (!sameCase || Math.abs(endCode - startCode) > 26) {
+      return undefined;
+    }
+    const step = startCode <= endCode ? 1 : -1;
+    const out = [];
+    for (let c = startCode; step > 0 ? c <= endCode : c >= endCode; c += step) {
+      out.push(String.fromCharCode(c));
+    }
+    return out;
+  }
+  return undefined;
+}
+
+/** Expand comma-containing `{a,b}` and `{start..end}` brace groups while preserving non-alternating braces like `{$id}`. */
+export function expandBraces(pattern) {
+  let cursor = 0;
+  while (cursor < pattern.length) {
+    const open = pattern.indexOf("{", cursor);
+    if (open < 0) {
+      return [pattern];
+    }
+    let depth = 0;
+    let close = -1;
+    const parts = [];
+    let start = open + 1;
+    for (let i = open; i < pattern.length; i += 1) {
+      const ch = pattern[i];
+      if (ch === "{") {
+        depth += 1;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          parts.push(pattern.slice(start, i));
+          close = i;
+          break;
+        }
+      } else if (ch === "," && depth === 1) {
+        parts.push(pattern.slice(start, i));
+        start = i + 1;
+      }
+    }
+    if (close < 0) {
+      return [pattern];
+    }
+    if (parts.length <= 1) {
+      const rangeParts = parts.length === 1 ? expandRangeBody(parts[0]) : undefined;
+      if (rangeParts !== undefined) {
+        const head = pattern.slice(0, open);
+        const tail = pattern.slice(close + 1);
+        return rangeParts.flatMap((part) => expandBraces(`${head}${part}${tail}`));
+      }
+      cursor = close + 1;
+      continue;
+    }
+    const head = pattern.slice(0, open);
+    const tail = pattern.slice(close + 1);
+    return parts.flatMap((part) => expandBraces(`${head}${part}${tail}`));
+  }
+  return [pattern];
+}
 
 /** Join non-empty POSIX path segments without a leading `./` or `/`. */
 export function joinPosix(...parts) {
@@ -9,7 +111,7 @@ export function joinPosix(...parts) {
 }
 
 export function pkgDir(folder) {
-  return folder === "." ? "" : folder.replace(/^\.\/+|\/+$/g, "");
+  return normalizeRelPath(folder);
 }
 
 export function pkgSrc(folder) {
@@ -31,7 +133,7 @@ export function normalizeExports(exportsMap) {
 }
 
 export function isFilePattern(pattern) {
-  return /\.(?:[cm]?[jt]s|[jt]sx)$/.test(pattern);
+  return expandBraces(pattern).every((part) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(part));
 }
 
 export function isRootContext(rule) {
@@ -47,8 +149,8 @@ export function contextFacadeFile(rule) {
 }
 
 export function contextDirectory(pkgRule, contextName, rule) {
-  const directory = rule.directory ?? contextName;
-  return directory === "." ? pkgSrc(pkgRule.folder) : joinPosix(pkgSrc(pkgRule.folder), directory);
+  const directory = normalizeRelPath(rule.directory ?? contextName);
+  return directory === "" ? pkgSrc(pkgRule.folder) : joinPosix(pkgSrc(pkgRule.folder), directory);
 }
 
 export const packageBaseName = (specifier) =>
@@ -102,7 +204,7 @@ export const nonTsSourceFilesOf = (manifest) =>
   Object.values(manifest.packages).map((pkg) => `${pkgSrc(pkg.folder)}/**/*.{d.ts,js,jsx,mjs,cjs,mts,cts}`);
 
 export function entryFileOf(pkgRule, entry) {
-  return joinPosix(pkgDir(pkgRule.folder), entry.file);
+  return joinPosix(pkgDir(pkgRule.folder), normalizeRelPath(entry.file));
 }
 
 export function entryFilesOf(manifest) {
@@ -113,21 +215,23 @@ const literalLength = (pattern) => pattern.replace(/\{[^{}]*\}/g, "").replaceAll
 
 /** Order layers so nested and concrete paths match before parent paths, wildcard `*` next, and flat `.` last. */
 export function sortedLayers(layers) {
-  const rank = (path) => (path === "." ? 2 : path === "*" ? 1 : 0);
+  const rank = (path) => (path === "" ? 2 : path === "*" ? 1 : 0);
   return Object.entries(layers).toSorted(([, left], [, right]) => {
-    const rankDiff = rank(left.path) - rank(right.path);
+    const leftPath = normalizeRelPath(left.path);
+    const rightPath = normalizeRelPath(right.path);
+    const rankDiff = rank(leftPath) - rank(rightPath);
     if (rankDiff !== 0) {
       return rankDiff;
     }
-    const segDiff = right.path.split("/").length - left.path.split("/").length;
+    const segDiff = rightPath.split("/").length - leftPath.split("/").length;
     if (segDiff !== 0) {
       return segDiff;
     }
-    const litDiff = literalLength(right.path) - literalLength(left.path);
+    const litDiff = literalLength(rightPath) - literalLength(leftPath);
     if (litDiff !== 0) {
       return litDiff;
     }
-    return left.path.localeCompare(right.path);
+    return leftPath.localeCompare(rightPath);
   });
 }
 
@@ -135,10 +239,11 @@ function areaPatternOf(pkgRule, areaRule) {
   if (areaRule.path === undefined) {
     return { file: true, pattern: "" };
   }
-  const file = isFilePattern(areaRule.path);
+  const normArea = normalizeRelPath(areaRule.path);
+  const file = isFilePattern(normArea);
   const pattern = file
-    ? joinPosix(pkgDir(pkgRule.folder), areaRule.path)
-    : joinPosix(pkgDir(pkgRule.folder), areaRule.path.replace(/\/\*\*$/, ""));
+    ? joinPosix(pkgDir(pkgRule.folder), normArea)
+    : joinPosix(pkgDir(pkgRule.folder), normArea.replace(/\/\*\*$/, ""));
   return { file, pattern };
 }
 
@@ -149,8 +254,10 @@ function sortAreaEntries(pkgRule) {
     if (left.file !== right.file) {
       return left.file ? -1 : 1;
     }
-    const leftCatchAll = leftRule.path === "src" || leftRule.path === "src/**" ? 1 : 0;
-    const rightCatchAll = rightRule.path === "src" || rightRule.path === "src/**" ? 1 : 0;
+    const leftNorm = normalizeRelPath(leftRule.path);
+    const rightNorm = normalizeRelPath(rightRule.path);
+    const leftCatchAll = leftNorm === "src" || leftNorm === "src/**" ? 1 : 0;
+    const rightCatchAll = rightNorm === "src" || rightNorm === "src/**" ? 1 : 0;
     if (leftCatchAll !== rightCatchAll) {
       return leftCatchAll - rightCatchAll;
     }
@@ -187,42 +294,76 @@ function resolveAreaImports(manifest, pkgName, pkgRule, areaRule) {
   });
 }
 
+/**
+ * Compute absent fixed-path layers for a kind, grouping aliases by normalized physical path so that:
+ * - if any active layer in `kindLayers` claims a path, no absent scope is emitted for that path;
+ * - otherwise, if at least one layer at that path does not opt out via `kindGated: false`, one absent scope is emitted.
+ */
+export function absentLayersForKind(orderedLayers, kindLayers) {
+  const activePaths = new Set(
+    orderedLayers
+      .filter(([name]) => kindLayers.includes(name))
+      .flatMap(([, rule]) => expandBraces(rule.path).map(normalizeRelPath))
+  );
+  const byPath = new Map();
+  for (const [name, rule] of orderedLayers) {
+    const rawNorm = normalizeRelPath(rule.path);
+    if (rawNorm.includes("*") || rawNorm === "") {
+      continue;
+    }
+    for (const expanded of expandBraces(rawNorm)) {
+      const normPath = normalizeRelPath(expanded);
+      if (normPath === "" || activePaths.has(normPath)) {
+        continue;
+      }
+      if (!byPath.has(normPath)) {
+        byPath.set(normPath, []);
+      }
+      byPath.get(normPath).push([name, rule, normPath]);
+    }
+  }
+  const result = [];
+  for (const [normPath, entries] of byPath) {
+    const gated = entries.find(([, rule]) => rule.kindGated !== false);
+    if (gated !== undefined) {
+      result.push([gated[0], { ...gated[1], path: normPath }]);
+    }
+  }
+  return result;
+}
+
 function buildContextScopes(manifest, pkgName, pkgRule, orderedLayers) {
   return Object.entries(pkgRule.contexts).flatMap(([ctxName, ctxRule]) => {
     const kindLayers = manifest.kinds[ctxRule.kind] ?? [];
     const activeLayers = orderedLayers.filter(([name]) => kindLayers.includes(name));
-    const hasWildcardLayer = activeLayers.some(([, rule]) => rule.path === "*");
+    const hasWildcardLayer = activeLayers.some(([, rule]) => normalizeRelPath(rule.path) === "*");
     const contextRoot = contextDirectory(pkgRule, ctxName, ctxRule);
 
     // Absent layer scopes come first so a forbidden layer directory inside an extension area (at any depth)
     // matches [context-kind] instead of the enclosing `*` layer.
-    const absentScopes = orderedLayers
-      .filter(
-        ([name, rule]) =>
-          !kindLayers.includes(name) && rule.kindGated !== false && !rule.path.includes("*") && rule.path !== "."
-      )
-      .map(([name, rule]) => ({
-        packageKey: pkgName,
-        type: contextType(pkgName, ctxName, name),
-        pattern: hasWildcardLayer ? `${contextRoot}/**/${rule.path}` : `${contextRoot}/${rule.path}`,
-        file: false,
-        context: ctxName,
-        contextKind: ctxRule.kind,
-        layer: "absent",
-        layerName: name,
-        imports: [],
-        external: false,
-        workspace: "none",
-        hidden: [],
-        nodeBuiltins: false
-      }));
+    const absentScopes = absentLayersForKind(orderedLayers, kindLayers).map(([name, rule]) => ({
+      packageKey: pkgName,
+      type: contextType(pkgName, ctxName, name),
+      pattern: hasWildcardLayer ? `${contextRoot}/**/${rule.path}` : `${contextRoot}/${rule.path}`,
+      file: false,
+      context: ctxName,
+      contextKind: ctxRule.kind,
+      layer: "absent",
+      layerName: name,
+      layerPath: rule.path,
+      imports: [],
+      external: false,
+      workspace: "none",
+      hidden: [],
+      nodeBuiltins: false
+    }));
 
     const publicScope = hasContextFacade(ctxRule)
       ? [
           {
             packageKey: pkgName,
             type: contextType(pkgName, ctxName, "public"),
-            pattern: `${contextRoot}/${contextFacadeFile(ctxRule)}`,
+            pattern: joinPosix(contextRoot, normalizeRelPath(contextFacadeFile(ctxRule))),
             file: true,
             context: ctxName,
             contextKind: ctxRule.kind,
@@ -240,7 +381,7 @@ function buildContextScopes(manifest, pkgName, pkgRule, orderedLayers) {
     const layerScopes = activeLayers.map(([name, rule]) => ({
       packageKey: pkgName,
       type: contextType(pkgName, ctxName, name),
-      pattern: rule.path === "." ? contextRoot : `${contextRoot}/${rule.path}`,
+      pattern: normalizeRelPath(rule.path) === "" ? contextRoot : joinPosix(contextRoot, normalizeRelPath(rule.path)),
       file: false,
       context: ctxName,
       contextKind: ctxRule.kind,

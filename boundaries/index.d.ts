@@ -58,6 +58,8 @@ export interface PackageRule {
   readonly contexts: Readonly<Record<ContextName, ContextRule>>;
   /** Non-context areas (e.g. `bootstrap`, `testing`, shared `lib`, shell files, or per-service provider files). */
   readonly areas?: Readonly<Record<AreaName, AreaRule>>;
+  /** When `true`, forbids internal `index.ts`/`index.tsx` files inside `src/` outside declared entries, facades, and exact-file `index.ts` areas. */
+  readonly forbidInternalIndex?: boolean;
 }
 
 export interface Dependency {
@@ -81,6 +83,10 @@ export interface ContextRule {
   readonly entry?: string | false;
   /** Same-package contexts this context may import through their facade (or active layers when `entry: false`). */
   readonly dependsOn: readonly (ContextName | { readonly context: ContextName; readonly kind: "type" })[];
+  /** Per-context directory layout overrides replacing `LayerRule.layout` for active layers. */
+  readonly layerLayouts?: Readonly<Partial<Record<LayerName, LayerLayout>>>;
+  /** When `true`, forbids internal `index.ts`/`index.tsx` files inside this context outside its declared `entry` facade. */
+  readonly forbidInternalIndex?: boolean;
 }
 
 export interface WorkspaceGrant {
@@ -93,6 +99,14 @@ export interface WorkspaceGrant {
 }
 
 export type WorkspaceAccess = "any" | "types" | "none" | readonly (PackageName | WorkspaceGrant)[];
+
+/** Declarative directory layout constraint evaluated relative to a layer's physical directory. */
+export interface LayerLayout {
+  /** At least one relative glob must match each source (and colocated test) file under the layer. */
+  readonly allow: readonly Glob[];
+  /** Relative globs rejected even if matched by `allow`. */
+  readonly forbid?: readonly Glob[];
+}
 
 export interface LayerRule {
   /** Path below the context directory (e.g. `"domain"`, `"domain/<concept>/adapters"` with `*`, `"*"`, or `"."`). */
@@ -111,6 +125,8 @@ export interface LayerRule {
   readonly nodeBuiltins: boolean;
   /** When `false`, omitting this layer from a kind does not report `[context-kind]`. Defaults to `true`. */
   readonly kindGated?: boolean;
+  /** Optional directory layout enforced by both `checkManifest` and the `boundary-layout/path` oxlint rule (`[layout]`). */
+  readonly layout?: LayerLayout;
 }
 
 export interface AreaRule {

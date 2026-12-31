@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { ADDITIONAL_DEPENDENCY_NODES } from "./dependency-nodes.js";
 import { policiesOfPackage } from "./policies/package.js";
 import { buildRuleOverrides, dependencyOverride } from "./rules/overrides.js";
+import { buildPackageLayoutSpec } from "../layout.js";
 import { TEST_FILES, buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "../scopes.js";
 
 // Resolve optional peers from the consumer root first (needed under workspace links where this package sits outside
@@ -87,6 +88,8 @@ export function boundaryLint(options) {
   const packageNames = Object.keys(manifest.packages);
   const entryFiles = entryFilesOf(manifest);
   const projects = tsconfigProjects(manifest, targetPkg);
+  const targetPackages = targetPkg !== undefined ? [targetPkg] : packageNames;
+  const hasLayout = targetPackages.some((pkgName) => buildPackageLayoutSpec(manifest, pkgName) !== undefined);
   const overrides =
     targetPkg !== undefined && !Object.hasOwn(manifest.packages, targetPkg)
       ? undeclaredPackageOverrides(manifest, targetPkg)
@@ -104,7 +107,10 @@ export function boundaryLint(options) {
   return {
     jsPlugins: [
       { name: "boundaries", specifier: resolvePlugin(manifest.root, "eslint-plugin-boundaries") },
-      { name: "eslint-js", specifier: resolvePlugin(manifest.root, "oxlint-plugin-eslint") }
+      { name: "eslint-js", specifier: resolvePlugin(manifest.root, "oxlint-plugin-eslint") },
+      ...(hasLayout
+        ? [{ name: "boundary-layout", specifier: fileURLToPath(new URL("./layout-plugin.js", import.meta.url)) }]
+        : [])
     ],
     settings: {
       "boundaries/root-path": manifest.root,

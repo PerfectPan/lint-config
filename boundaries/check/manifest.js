@@ -2,21 +2,26 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 
 import { checkPackageDeps } from "./dependencies.js";
+import { buildPackageLayoutSpec, checkFileLayout, resolveLayoutOwner, validateManifestLayouts } from "../layout.js";
 import {
+  absentLayersForKind,
   buildScopes,
   contextDirectory,
   contextFacadeFile,
   entryFileOf,
+  expandBraces,
   isFilePattern,
   isRootContext,
   joinPosix,
   normalizeExports,
   normalizeHiddenEntry,
+  normalizeRelPath,
   normalizeSubpath,
   normalizeWorkspaceGrant,
   pkgDir,
   pkgSrc,
-  scopeOf
+  scopeOf,
+  sortedLayers
 } from "../scopes.js";
 import { discoverWorkspacePackages, readJson } from "./workspaces.js";
 
@@ -43,7 +48,7 @@ function findCycles(nodes, edgesOf) {
   return cycles;
 }
 
-function walkSourceFiles(absDir, relDir, out) {
+function walkSourceFiles(absDir, relDir, out, testOut) {
   if (!existsSync(absDir)) {
     return;
   }
@@ -51,14 +56,15 @@ function walkSourceFiles(absDir, relDir, out) {
     const nextAbs = join(absDir, entry.name);
     const nextRel = joinPosix(relDir, entry.name);
     if (entry.isDirectory()) {
-      walkSourceFiles(nextAbs, nextRel, out);
-    } else if (
-      entry.isFile() &&
-      /\.(?:ts|tsx)$/.test(entry.name) &&
-      !entry.name.endsWith(".d.ts") &&
-      !/\.(?:test|spec)\.[^.]+$/.test(entry.name)
-    ) {
-      out.push(nextRel);
+      walkSourceFiles(nextAbs, nextRel, out, testOut);
+    } else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+      if (/\.(?:test|spec)\.[^.]+$/.test(entry.name)) {
+        if (testOut !== undefined) {
+          testOut.push(nextRel);
+        }
+      } else {
+        out.push(nextRel);
+      }
     }
   }
 }
@@ -82,21 +88,19 @@ function pathsOverlap(left, right) {
 
 function checkRootContextAreas(pkgName, pkgRule, ctxName, ctxRule, manifest, problems) {
   const kindLayers = manifest.kinds[ctxRule.kind] ?? [];
-  const activePaths = kindLayers.map((layer) => manifest.layers[layer]?.path).filter((p) => p !== undefined);
-  const hasCatchAllLayer = activePaths.some((p) => p === "." || p === "*");
-  const absentPaths = Object.entries(manifest.layers)
-    .filter(
-      ([layer, rule]) =>
-        !kindLayers.includes(layer) && rule.kindGated !== false && !rule.path.includes("*") && rule.path !== "."
-    )
-    .map(([, rule]) => rule.path);
+  const activePaths = kindLayers
+    .map((layer) => manifest.layers[layer]?.path)
+    .filter((p) => p !== undefined)
+    .flatMap((p) => expandBraces(normalizeRelPath(p)).map(normalizeRelPath));
+  const hasCatchAllLayer = activePaths.some((p) => p === "" || p === "*");
+  const absentPaths = absentLayersForKind(sortedLayers(manifest.layers), kindLayers).map(([, rule]) => rule.path);
   const claimedPaths = [...activePaths, ...absentPaths].map((lp) => joinPosix("src", lp));
   const conflicting = Object.entries(pkgRule.areas ?? {})
     .filter(([areaName, areaRule]) => {
       if (areaName === "entry" || areaRule.path === undefined || isFilePattern(areaRule.path)) {
         return false;
       }
-      const norm = joinPosix(areaRule.path).replace(/(?:\/\*\*)+$/, "");
+      const norm = normalizeRelPath(areaRule.path).replace(/(?:\/\*\*)+$/, "");
       return norm === "src" || hasCatchAllLayer || claimedPaths.some((lp) => pathsOverlap(norm, lp));
     })
     .map(([areaName]) => areaName);
@@ -279,16 +283,39 @@ function checkAreas(pkgName, pkgRule, manifest, problems) {
 
 function checkSourceCoverage(pkgName, pkgRule, manifest, scopes, problems) {
   const srcRel = pkgSrc(pkgRule.folder);
+  const layoutSpec = buildPackageLayoutSpec(manifest, pkgName);
   const sourceFiles = [];
-  walkSourceFiles(join(manifest.root, srcRel), srcRel, sourceFiles);
+  const testFiles = [];
+  walkSourceFiles(join(manifest.root, srcRel), srcRel, sourceFiles, layoutSpec !== undefined ? testFiles : undefined);
   for (const file of sourceFiles) {
     const scope = scopeOf(scopes, file);
     if (scope === undefined || scope.undeclared === true) {
       problems.push(`${pkgName}: uncovered source file ${file}`);
     } else if (scope.layer === "absent") {
       problems.push(
-        `${pkgName}: source file ${file} is in layer "${scope.layerName}/" disallowed by kind "${scope.contextKind}"`
+        `${pkgName}: source file ${file} is in layer "${scope.layerPath ?? scope.layerName}/" disallowed by kind "${scope.contextKind}"`
       );
+    } else if (layoutSpec !== undefined) {
+      const layoutProblem = checkFileLayout(file, layoutSpec);
+      if (layoutProblem !== undefined) {
+        problems.push(`${pkgName}: ${layoutProblem}`);
+      }
+    }
+  }
+  if (layoutSpec !== undefined) {
+    const existingSources = new Set(sourceFiles);
+    for (const testFile of testFiles) {
+      const owner = resolveLayoutOwner(testFile, layoutSpec, { isTest: true, existingSources });
+      if (owner?.layer === "absent") {
+        problems.push(
+          `${pkgName}: test file ${testFile} is in layer "${owner.layerPath ?? owner.layerName}/" disallowed by kind "${owner.contextKind}"`
+        );
+      } else {
+        const layoutProblem = checkFileLayout(testFile, layoutSpec, { isTest: true, existingSources });
+        if (layoutProblem !== undefined) {
+          problems.push(`${pkgName}: ${layoutProblem}`);
+        }
+      }
     }
   }
 }
@@ -369,6 +396,7 @@ function checkWorkspaceMembers(manifest, ignoreFolders, problems) {
 export function checkManifest(manifest, options = {}) {
   const problems = [];
   checkGlobalRefs(manifest, problems);
+  validateManifestLayouts(manifest, problems);
   checkWorkspaceMembers(manifest, options.ignoreFolders ?? [], problems);
 
   const scopes = buildScopes(manifest);

@@ -1,7 +1,8 @@
 import { INLINE_TYPE_EXPORT, INLINE_TYPE_IMPORT } from "../dependency-nodes.js";
 import { bannedPinnedPatterns, escapeRegExp, matchesAnyPath } from "./pinned.js";
-import { representative, ruleRegions } from "./regions.js";
-import { TEST_FILES, declarationFilesOf, nonTsSourceFilesOf, pkgDir, scopeOf, sourceFilesOf } from "../../scopes.js";
+import { expandRegionGlobs, resolveRegionScope, ruleRegions } from "./regions.js";
+import { buildPackageLayoutSpec } from "../../layout.js";
+import { TEST_FILES, declarationFilesOf, nonTsSourceFilesOf, pkgDir, pkgSrc, sourceFilesOf } from "../../scopes.js";
 
 function matchesRuleScope(probe, sourceScope, ruleScope) {
   if (
@@ -170,9 +171,8 @@ function globalsFor(manifest, probe, sourceScope) {
   return [...entries.entries()].map(([name, message]) => ({ name, message }));
 }
 
-function regionOverride(manifest, scopes, baseExcludes, region, excludedRegions) {
-  const probe = representative(region);
-  const sourceScope = scopeOf(scopes, probe);
+function regionOverride(manifest, scopes, baseExcludes, absentPatterns, region, excludedRegions) {
+  const { scope: sourceScope, probe } = resolveRegionScope(scopes, region, excludedRegions);
   const pinnedPatterns = bannedPinnedPatterns(manifest, probe);
   const { patterns: importNamePatterns, selectors: importNameSelectors } = importNameRulesFor(
     manifest,
@@ -194,9 +194,13 @@ function regionOverride(manifest, scopes, baseExcludes, region, excludedRegions)
   if (globals.length > 0) {
     rules["no-restricted-globals"] = ["error", { globals, checkGlobalObject: true }];
   }
+  const isHigherPriorityFile = sourceScope?.file === true && sourceScope.layer !== "public";
+  const excludes = isHigherPriorityFile
+    ? [...baseExcludes, ...excludedRegions]
+    : [...baseExcludes, ...absentPatterns, ...excludedRegions];
   return {
     files: [region],
-    excludeFiles: [...baseExcludes, ...excludedRegions],
+    excludeFiles: excludes,
     plugins: ["import"],
     rules
   };
@@ -205,19 +209,24 @@ function regionOverride(manifest, scopes, baseExcludes, region, excludedRegions)
 function absentOverrides(manifest, scopes, nonTsSourceFiles) {
   return scopes
     .filter((scope) => scope.layer === "absent")
-    .map((scope) => ({
-      files: [`${scope.pattern}/**`],
-      excludeFiles: [...TEST_FILES, ...nonTsSourceFiles],
+    .map((scope) => {
+      const higherPriorityFiles = scopes
+        .filter((other) => other.packageKey === scope.packageKey && other.file === true && other.layer !== "public")
+        .flatMap((other) => expandRegionGlobs(other.pattern));
+      return {
+        files: expandRegionGlobs(`${scope.pattern}/**`),
+        excludeFiles: [...TEST_FILES, ...nonTsSourceFiles, ...higherPriorityFiles],
       rules: {
         "eslint-js/no-restricted-syntax": [
           "error",
           {
             selector: "Program",
-            message: `[context-kind] ${scope.context} is ${scope.contextKind} and does not allow ${scope.layerName}/ (${manifest.manifestPath})`
+            message: `[context-kind] ${scope.context} is ${scope.contextKind} and does not allow ${scope.layerPath ?? scope.layerName}/ (${manifest.manifestPath})`
           }
         ]
       }
-    }));
+    };
+  });
 }
 
 /**
@@ -225,18 +234,90 @@ function absentOverrides(manifest, scopes, nonTsSourceFiles) {
  * region excludes every more specific region that follows it), dedicated `[context-kind]` overrides for absent layers
  * (excluded from normal regions so no rule sub-region can shadow them), and the always-on `source-file` override.
  */
+function layoutOverrides(manifest, targetManifest) {
+  const out = [];
+  for (const [pkgName, pkgRule] of Object.entries(targetManifest.packages)) {
+    const spec = buildPackageLayoutSpec(manifest, pkgName);
+    if (spec === undefined) {
+      continue;
+    }
+    const srcGlob = `${pkgSrc(pkgRule.folder)}/**/*.{ts,tsx}`;
+    const pkgNonTs = `${pkgSrc(pkgRule.folder)}/**/*.{d.ts,js,jsx,mjs,cjs,mts,cts}`;
+    out.push({
+      files: [srcGlob],
+      excludeFiles: [...TEST_FILES, pkgNonTs],
+      rules: {
+        "boundary-layout/path": ["error", { root: manifest.root, spec }]
+      }
+    });
+  }
+  return out;
+}
+
+function escapeLiteralBraces(pattern) {
+  if (!pattern.includes("{") && !pattern.includes("}")) {
+    return pattern;
+  }
+  const toEscape = new Set();
+  const stack = [];
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "{") {
+      stack.push({ openIdx: i, hasComma: false });
+    } else if (ch === "," && stack.length > 0) {
+      stack[stack.length - 1].hasComma = true;
+    } else if (ch === "}") {
+      const top = stack.pop();
+      if (top === undefined) {
+        toEscape.add(i);
+      } else if (!top.hasComma) {
+        toEscape.add(top.openIdx);
+        toEscape.add(i);
+      }
+    }
+  }
+  for (const unclosed of stack) {
+    toEscape.add(unclosed.openIdx);
+  }
+  if (toEscape.size === 0) {
+    return pattern;
+  }
+  let out = "";
+  for (let i = 0; i < pattern.length; i += 1) {
+    if (toEscape.has(i)) {
+      out += "\\";
+    }
+    out += pattern[i];
+  }
+  return out;
+}
+
+function escapeOverrideGlobs(override) {
+  return {
+    ...override,
+    files: override.files.map(escapeLiteralBraces),
+    ...(override.excludeFiles !== undefined ? { excludeFiles: override.excludeFiles.map(escapeLiteralBraces) } : {})
+  };
+}
+
 export function buildRuleOverrides(manifest, scopes, targetPkg) {
   const targetDir = targetPkg === undefined ? undefined : pkgDir(manifest.packages[targetPkg].folder);
   const targetManifest =
     targetPkg === undefined ? manifest : { ...manifest, packages: { [targetPkg]: manifest.packages[targetPkg] } };
   const ownScopes = targetPkg === undefined ? scopes : scopes.filter((scope) => scope.packageKey === targetPkg);
   const nonTsSourceFiles = nonTsSourceFilesOf(targetManifest);
-  const absentPatterns = ownScopes.filter((scope) => scope.layer === "absent").map((scope) => `${scope.pattern}/**`);
-  const baseExcludes = [...TEST_FILES, ...nonTsSourceFiles, ...absentPatterns];
+  const absentPatterns = ownScopes
+    .filter((scope) => scope.layer === "absent")
+    .flatMap((scope) => expandRegionGlobs(`${scope.pattern}/**`));
+  const baseExcludes = [...TEST_FILES, ...nonTsSourceFiles];
   const regions = ruleRegions(manifest, scopes, targetPkg);
   const overrides = [
     ...regions.map((region, index) =>
-      regionOverride(manifest, ownScopes, baseExcludes, region, regions.slice(index + 1))
+      regionOverride(manifest, ownScopes, baseExcludes, absentPatterns, region, regions.slice(index + 1))
     ),
     ...absentOverrides(manifest, ownScopes, nonTsSourceFiles),
     {
@@ -252,11 +333,14 @@ export function buildRuleOverrides(manifest, scopes, targetPkg) {
           }
         ]
       }
-    }
+    },
+    ...layoutOverrides(manifest, targetManifest)
   ];
-  return targetDir === undefined
-    ? overrides
-    : overrides.map((override) => toPackageRelativeOverride(targetDir, override)).filter(Boolean);
+  return (
+    targetDir === undefined
+      ? overrides
+      : overrides.map((override) => toPackageRelativeOverride(targetDir, override)).filter(Boolean)
+  ).map(escapeOverrideGlobs);
 }
 
 export function dependencyOverride(manifest, scopes, policies, targetPkg) {
@@ -282,5 +366,6 @@ export function dependencyOverride(manifest, scopes, policies, targetPkg) {
       ]
     }
   };
-  return targetDir === undefined ? override : toPackageRelativeOverride(targetDir, override);
+  const resolved = targetDir === undefined ? override : toPackageRelativeOverride(targetDir, override);
+  return resolved === undefined ? undefined : escapeOverrideGlobs(resolved);
 }
