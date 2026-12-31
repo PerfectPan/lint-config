@@ -201,8 +201,9 @@ done
 expect_pass "tsc tsconfig/exact-optional.json" "$bin/tsc" -p tsc/exact-optional.json
 expect_fail "tsc tsconfig/exact-optional.json strict flags" "TS2375" "$bin/tsc" -p tsc/exact-optional.strict.json
 
-expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, vite-config-policy, unknown-data)" "$bin/tsc" -p tsc/config-files.json
+expect_pass "tsc consumer config files (vite-plus types, defineLint, doc-translations, readme-policy, vite-config-policy, unknown-data)" "$bin/tsc" -p tsc/config-files.json
 expect_pass "doc-translations: pairs, structure, links, anchors and stamps" node --test ../../doc-translations/doc-translations.test.mjs
+expect_pass "readme-policy: top-level section whitelist, order, bilingual parity and CLI" node --test ../../readme-policy/readme-policy.test.mjs
 expect_pass "vite-config-policy: discovery, fmt/lint baselines, tailwind/shadcn, boundaries, and allowOverrides" node --test ../../vite-config-policy/vite-config-policy.test.mjs
 expect_pass "unknown-data: clean consumer sources pass (TS 7.1)" node --input-type=module -e 'import assert from "node:assert/strict"; import { checkUnknownData } from "@perfectpan/lint-config/unknown-data"; const r = await checkUnknownData({ tsconfigs: ["tsc/node.json"] }); assert.ok(r.files.length > 0); assert.deepEqual(r.problems, []);'
 expect_pass "unknown-data: unit and directive suite" node --test ../../unknown-data/unknown-data.test.mjs

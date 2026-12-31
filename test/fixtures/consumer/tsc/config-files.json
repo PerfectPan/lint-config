@@ -4,6 +4,7 @@
   "include": [
     "../vite.config.ts",
     "../doc-translations-script.ts",
+    "../readme-policy-script.ts",
     "../vite-config-policy-script.ts",
     "../unknown-data-script.ts"
   ]

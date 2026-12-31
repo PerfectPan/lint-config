@@ -27,6 +27,7 @@ MoonBit repositories do not use this package; it only covers JavaScript and Type
 | `@perfectpan/lint-config/tsconfig/exact-optional.json` | opt-in fragment enabling `exactOptionalPropertyTypes` via array `extends`            |
 | `@perfectpan/lint-config/knip`                         | ESM module exporting the shared Knip policy (hints fail the run)                     |
 | `@perfectpan/lint-config/doc-translations`             | ESM module checking that translated Markdown documents match their sources           |
+| `@perfectpan/lint-config/readme-policy`                | Zero-dependency ESM module and CLI enforcing ordered top-level `##` README sections  |
 | `@perfectpan/lint-config/vite-plus`                    | ESM module exporting the shared `lint` and `fmt` baselines and `defineLint`          |
 | `@perfectpan/lint-config/vite-config-policy`           | ESM module checking Vite+ config files against the shared `fmt`/`lint` baseline      |
 | `@perfectpan/lint-config/boundaries`                   | ESM module for manifest-driven architecture boundary linting, checks and case runner |
@@ -198,6 +199,33 @@ For every pair the check requires:
 
 The check cannot tell whether the translation says the same thing; reviewers check that.
 [docs/decisions.md](docs/decisions.md#documentation-translations) records what the line-based scan leaves out.
+
+### README section policy
+
+`@perfectpan/lint-config/readme-policy` is a zero-dependency Node ESM module and CLI that checks top-level `##`
+sections in `README.md` (and `README.zh-CN.md` when present). It requires one H1 title (`# Title` or `<h1>...</h1>`)
+before the first `##`, restricts `##` headings to an ordered, duplicate-free subset of `Features`, `Installation`,
+`Quick start`, `Usage`, `Documentation`, `Contributing` (required), `Acknowledgments` and `License` (required) with
+matching Chinese headings (`功能`, `安装`, `快速开始`, `用法`, `文档`, `参与贡献`, `致谢`, `许可证`), and leaves
+`###` subsections unrestricted. Fenced code blocks and HTML comments are ignored.
+
+```ts
+import process from "node:process";
+import { runReadmePolicy } from "@perfectpan/lint-config/readme-policy";
+
+process.exitCode = runReadmePolicy();
+```
+
+Repositories without `node_modules` can run the script directly with Node:
+
+```sh
+node path/to/readme-policy/index.js --root .
+```
+
+Options: `readme`, `translation` (or `false`), `requireTranslation`, `requiredSections`, and `allowExtraSections`
+(each waiver requires `en`, `after`, non-empty `reason`, and `zhCN` when checking a translation). CLI flags:
+`--root <dir>`, `--readme <path>`, `--translation <path> | --no-translation`, `--require-translation`, and `--help`.
+See [docs/decisions.md](docs/decisions.md#readme-section-policy) for the design choices.
 
 ### Vite+ config policy
 

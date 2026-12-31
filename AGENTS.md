@@ -16,7 +16,7 @@ Renovate run without a tag bump.
   JS rules referenced from `oxlint.json`. `vite-plus.js` exports the lint/format ones (resolving relative `jsPlugins`
   paths against this package) and `defineLint`, which takes the opt-in overrides from `tailwind/index.js` and
   `shadcn/index.js` and `boundaries/lint/generate.js`; `knip.js` re-exports the Knip policy. `vite-plus.d.ts`, `knip.d.ts`,
-  `doc-translations.d.ts`, `vite-config-policy/index.d.ts`, `boundaries/index.d.ts` and `unknown-data/index.d.ts` describe the same data and
+  `doc-translations.d.ts`, `readme-policy/index.d.ts`, `vite-config-policy/index.d.ts`, `boundaries/index.d.ts` and `unknown-data/index.d.ts` describe the same data and
   options and must be updated with them.
 - Record the reason for any new rule or flag in `docs/decisions.md`.
 - Do not commit local config, credentials, internal hostnames or machine-specific paths.

@@ -261,6 +261,29 @@ no runtime Knip import, no fix behaviour (Knip has fix features; this integratio
 and exceptions stay theirs. Ordinary and production analyses answer different questions (test files keep
 otherwise-unused files alive only in the ordinary run) and are run separately.
 
+## README section policy
+
+`readme-policy/index.js` enforces the top-level `##` section layout of `README.md` and `README.zh-CN.md`.
+
+- **Strict `##` skeleton, unrestricted `###` subsections:** top-level `##` headings are restricted to an ordered,
+  duplicate-free subsequence of `Features`, `Installation`, `Quick start`, `Usage`, `Documentation`, `Contributing`
+  (required), `Acknowledgments` and `License` (required), with matching Chinese headings (`功能`, `安装`, `快速开始`,
+  `用法`, `文档`, `参与贡献`, `致谢`, `许可证`). Domain compatibility lists, local cache/privacy boundaries and
+  task recipes live in `###` subsections under `## Usage` (or link out to `docs/`), keeping every repository's
+  README scannable without forcing artificial top-level headings.
+- **Both `# Title` and HTML `<h1>` heroes accepted:** libraries and CLIs typically open with `# Title`, while visual
+  apps and DevTools may open with a centered HTML logo hero (`<h1 align="center">…</h1>`). Either form satisfies the
+  single top-level H1 requirement as long as it appears before the first `##` section.
+- **No overlap with `doc-translations.js`:** relative link checks, heading anchors, code-block parity, tables, lists
+  and `source-blob` stamps already live in `doc-translations.js`. `readme-policy` focuses strictly on top-level
+  heading structure, bilingual `##` title correspondence, and targeted hints for common near-misses (`Install`,
+  `Quick Start`, `Acknowledgements`, `Development`, `Docs`).
+- **Zero-dependency Node ESM plus direct CLI:** matching `doc-translations.js`, the module uses only Node built-ins
+  and runs either via `checkReadmePolicy()` / `runReadmePolicy()` in JS/TS repositories or directly via
+  `node readme-policy/index.js` in non-JS repositories, without compiling binaries or adding runtime dependencies.
+- **Justified waivers via `allowExtraSections`:** a repository with a genuine extra top-level section lists `{ en,
+  zhCN?, after, reason }` explicitly so exceptions stay visible in code review instead of weakening the default set.
+
 ## Documentation translations
 
 `doc-translations.js` checks a translated Markdown document against its source. It is the shared form of the checks
