@@ -8,7 +8,7 @@ The package is not published to npm. Install it as a git dependency pinned to a 
 ```json
 {
   "devDependencies": {
-    "@perfectpan/lint-config": "github:PerfectPan/lint-config#v0.15.0"
+    "@perfectpan/lint-config": "github:PerfectPan/lint-config#v0.16.0"
   }
 }
 ```

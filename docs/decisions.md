@@ -490,7 +490,7 @@ the manifest schema and tag table.
   `vite-plus` is not installed at the workspace root; `package.json#files` includes `docs` so `docs/boundaries.md`
   ships with the package.
 
-### Path-aliased kind gating and declarative layer layouts (`v0.15.0`)
+### Path-aliased kind gating and declarative layer layouts (`v0.16.0`)
 
 - **Path-aliased `absentLayersForKind`:** when multiple logical layers share the same normalized physical `path`
   (for example `infra` for `business` and `technical-infra` for `technical`, both at `"infra"`), `buildContextScopes`
