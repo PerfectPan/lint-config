@@ -28,6 +28,10 @@
       "types": "./doc-translations.d.ts",
       "default": "./doc-translations.js"
     },
+    "./readme-policy": {
+      "types": "./readme-policy/index.d.ts",
+      "default": "./readme-policy/index.js"
+    },
     "./vite-plus": {
       "types": "./vite-plus.d.ts",
       "default": "./vite-plus.js"
@@ -58,6 +62,7 @@
     "knip.json",
     "doc-translations.js",
     "doc-translations.d.ts",
+    "readme-policy",
     "vite-plus.js",
     "vite-plus.d.ts",
     "vite-config-policy",
