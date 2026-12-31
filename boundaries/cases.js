@@ -61,6 +61,7 @@ function ruleOf({ code = "", message = "", help = "" }) {
     code === "" ||
     code.startsWith("boundaries(") ||
     code.startsWith("eslint-js(") ||
+    code.startsWith("boundary-layout(") ||
     code === "eslint(no-restricted-imports)" ||
     code === "eslint(no-restricted-globals)";
   if (isBoundaryRule) {

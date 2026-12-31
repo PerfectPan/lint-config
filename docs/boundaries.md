@@ -47,6 +47,7 @@ interface PackageRule {
   entries?: readonly EntryRule[]; // package entry files
   contexts: Record<ContextName, ContextRule>;
   areas?: Record<AreaName, AreaRule>; // bootstrap/, testing/, shared lib/, shell files
+  forbidInternalIndex?: boolean; // forbid internal index.ts[x] outside entries/facades/exact index areas
 }
 
 interface Dependency {
@@ -61,6 +62,8 @@ interface ContextRule {
   directory?: string; // under src/ (nested paths like "integrations/feed" allowed); "." = root context
   entry?: string | false; // facade file (default "public.ts"); false = no facade
   dependsOn: readonly (ContextName | { context: ContextName; kind: "type" })[];
+  layerLayouts?: Readonly<Partial<Record<LayerName, LayerLayout>>>; // replaces LayerRule.layout per context
+  forbidInternalIndex?: boolean; // forbid internal index.ts[x] outside the context facade
 }
 
 interface WorkspaceGrant {
@@ -79,6 +82,12 @@ interface LayerRule {
   upstream: "value" | "type"; // how it may import dependsOn contexts' facade / layers
   nodeBuiltins: boolean;
   kindGated?: boolean; // false omits [context-kind] when a kind omits this layer
+  layout?: LayerLayout; // optional allow/forbid globs relative to the layer directory
+}
+
+interface LayerLayout {
+  allow: readonly Glob[];
+  forbid?: readonly Glob[];
 }
 
 interface AreaRule {
@@ -136,6 +145,7 @@ Every message starts with its tag, which the case runner matches on.
 | `pinned`                                          | `pinned`                                             | `no-restricted-imports` plus a `TSImportType` selector            |
 | `import-name` (or the rule's tag)                 | `importNames`                                        | `no-restricted-imports` with `allowImportNames`                   |
 | `context-kind`, `undeclared-source`               | `kinds`, element coverage                            | `no-restricted-syntax` on `Program`                               |
+| `layout`                                          | `LayerLayout`, `layerLayouts`, `forbidInternalIndex` | `boundary-layout/path` JS rule + `checkManifest`                  |
 | `entry-purity`, `entry-export`                    | `EntryRule`                                          | `no-restricted-syntax`                                            |
 | `dynamic-import`, `source-file`                   | always on (`.d.ts`/`.js` under `src/` hide imports)  | `no-restricted-syntax`                                            |
 | repository tags                                   | `syntax`, `globals`                                  | `no-restricted-syntax`, `no-restricted-globals`                   |
@@ -199,8 +209,20 @@ extensions and no `paths` aliases) but out of scope.
   graphs, `@effect/vitest` test-block settings, the published-entry layout checks in `manifest.test.ts`.
 - rivus-agent: deriving extension group members from `package-api-boundaries.ts` (it produces `packages` entries),
   the package API reports, Context Map doc-drift tests.
-- rss-summary: the source-vocabulary text check and the domain building-block directory layout, which inspect text
-  and directory names rather than imports; they stay a repository test.
+- rss-summary: the source-vocabulary text check stays a repository test. Directory layout and internal-barrel checks
+  are now opt-in primitives in `@perfectpan/lint-config/boundaries` (`LayerLayout`, `layerLayouts`,
+  `forbidInternalIndex`).
+
+### Choosing `business`, stateless `policy`, or `technical`
+
+- **`business` (`domain + application + infra`):** owns write-side state invariants/aggregates (which may contain
+  child `entities/` and emit `events/`) or port-orchestrated use cases.
+- **Stateless rule core (e.g. `policy`: `domain + adapters`, optional narrow `lib/`):** zero IO and no write-side
+  aggregates/entities, yet owns dense product decision logic separated from `external` `Schema` decoding in
+  `adapters/`. Use building-block subdirectories (`value-objects/`, `services/`, `errors/`, `factories/`,
+  `adapters/`) when concepts separate cleanly.
+- **`technical` (`lib + infra`):** protocol parsing, persistence, IO pipelines, or thin wrappers where domain
+  building blocks cannot meaningfully be separated from codecs and IO glue.
 
 Each of these produces manifest data or runs as a repository test; none needs a hook into the generator.
 
