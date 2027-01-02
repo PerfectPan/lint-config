@@ -759,4 +759,58 @@ describe("checkViteConfigPolicy security regressions", () => {
       'lint.settings["boundaries/legacy-templates"] must match generated boundary settings'
     );
   });
+
+  it("rejects test directory/glob exclusions in lint.ignorePatterns and lint.exclude while allowing fixtures, snapshots, non-code and negated patterns", async () => {
+    const root = makeRepo({ "vite.config.ts": "" });
+    const badPatterns = [
+      "test",
+      "test/",
+      "test/**",
+      "tests/**",
+      "__tests__/**",
+      "**/test/**",
+      "packages/*/test/**",
+      "apps/td/tests/**",
+      "packages/core/src/__tests__/**",
+      "test/**/*.ts",
+      "test/**.ts",
+      "tests/**/*.{ts,tsx}",
+      "test/**/*.*",
+      "{test,tests,__tests__}/**",
+      "**.test.ts",
+      "**/*.test.ts",
+      "**/*.test.*",
+      "**/*.{test,spec}.{ts,tsx}",
+      "*.spec.ts"
+    ];
+    const check = (lintCfg) =>
+      checkViteConfigPolicy({ root, loadConfig: async () => ({ fmt: structuredClone(fmt), lint: lintCfg }) });
+    const badIgnore = await check(defineLint({ ignorePatterns: badPatterns }));
+    for (const pattern of badPatterns) {
+      hasProblem(badIgnore.problems, `lint.ignorePatterns must not exclude test files or directories (${JSON.stringify(pattern)})`);
+    }
+    const badExcludes = ["test/**", "apps/td/tests/**", "**/__tests__/**"];
+    const badExclude = await check({ ...defineLint(), exclude: badExcludes });
+    for (const pattern of badExcludes) {
+      hasProblem(badExclude.problems, `lint.exclude must not exclude test files or directories (${JSON.stringify(pattern)})`);
+    }
+    const good = await check(
+      defineLint({
+        ignorePatterns: [
+          "dist/**",
+          "test/fixtures/**",
+          "packages/app/test/fixtures/**",
+          "**/__tests__/fixtures/**",
+          "test/__snapshots__/**",
+          "test/fixtures/broken.test.ts",
+          "test/fixtures/**/*.test.ts",
+          "test/fixtures/app/test/**",
+          "test/**/*.snap",
+          "tests/**/*.md",
+          "!test/**"
+        ]
+      })
+    );
+    assert.deepEqual(good.problems, []);
+  });
 });

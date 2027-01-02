@@ -10,6 +10,14 @@ export type Subpath = string;
 export type Glob = string;
 export type FilePath = string;
 
+/** Opt-in cross-context and cross-package facade enforcement for test files. */
+export interface TestBoundaryOptions {
+  /** Concrete relative test dirs (no wildcards) checked under each package, `src/`, and repo root. Defaults to `["test", "tests", "__tests__"]`. */
+  readonly testDirs?: readonly FilePath[];
+  /** Repository-relative globs excluded from test boundary enforcement (e.g. fixture trees). */
+  readonly exclude?: readonly Glob[];
+}
+
 /**
  * Architecture boundary manifest describing workspace packages, contexts, layer rules, root areas and located rules.
  * `root` should be derived from `import.meta.url` so `createCaseRunner` resolves the copied repository automatically.
@@ -35,6 +43,8 @@ export interface BoundaryManifest {
   readonly syntax?: readonly SyntaxRule[];
   /** Ambient globals refused per scope. */
   readonly globals?: readonly GlobalsRule[];
+  /** Opt-in cross-context (`[test-boundary]`) and cross-package (`[deep-import]`, `[relative-escape]`) test facade enforcement. Off by default. */
+  readonly testBoundaries?: boolean | TestBoundaryOptions;
 }
 
 export interface PackageRule {

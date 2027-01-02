@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { join, matchesGlob, posix } from "node:path";
 
 import { checkPackageDeps } from "./dependencies.js";
 import { buildPackageLayoutSpec, checkFileLayout, resolveLayoutOwner, validateManifestLayouts } from "../layout.js";
@@ -21,7 +21,9 @@ import {
   pkgDir,
   pkgSrc,
   scopeOf,
-  sortedLayers
+  sortedLayers,
+  testBoundaryConfig,
+  validateTestBoundaries
 } from "../scopes.js";
 import { discoverWorkspacePackages, readJson } from "./workspaces.js";
 
@@ -48,7 +50,7 @@ function findCycles(nodes, edgesOf) {
   return cycles;
 }
 
-function walkSourceFiles(absDir, relDir, out, testOut) {
+function walkSourceFiles(absDir, relDir, out, testOut, testDirGlobs) {
   if (!existsSync(absDir)) {
     return;
   }
@@ -56,8 +58,11 @@ function walkSourceFiles(absDir, relDir, out, testOut) {
     const nextAbs = join(absDir, entry.name);
     const nextRel = joinPosix(relDir, entry.name);
     if (entry.isDirectory()) {
-      walkSourceFiles(nextAbs, nextRel, out, testOut);
+      walkSourceFiles(nextAbs, nextRel, out, testOut, testDirGlobs);
     } else if (entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+      if (testDirGlobs.some((glob) => posix.matchesGlob(nextRel, glob))) {
+        continue;
+      }
       if (/\.(?:test|spec)\.[^.]+$/.test(entry.name)) {
         if (testOut !== undefined) {
           testOut.push(nextRel);
@@ -286,7 +291,8 @@ function checkSourceCoverage(pkgName, pkgRule, manifest, scopes, problems) {
   const layoutSpec = buildPackageLayoutSpec(manifest, pkgName);
   const sourceFiles = [];
   const testFiles = [];
-  walkSourceFiles(join(manifest.root, srcRel), srcRel, sourceFiles, layoutSpec !== undefined ? testFiles : undefined);
+  const testDirGlobs = testBoundaryConfig(manifest)?.testDirs.map((dir) => `${srcRel}/**/${dir}/**`) ?? [];
+  walkSourceFiles(join(manifest.root, srcRel), srcRel, sourceFiles, layoutSpec !== undefined ? testFiles : undefined, testDirGlobs);
   for (const file of sourceFiles) {
     const scope = scopeOf(scopes, file);
     if (scope === undefined || scope.undeclared === true) {
@@ -397,6 +403,7 @@ export function checkManifest(manifest, options = {}) {
   const problems = [];
   checkGlobalRefs(manifest, problems);
   validateManifestLayouts(manifest, problems);
+  validateTestBoundaries(manifest, problems);
   checkWorkspaceMembers(manifest, options.ignoreFolders ?? [], problems);
 
   const scopes = buildScopes(manifest);

@@ -18,6 +18,7 @@ import { testLayoutAndAlias } from "./suites/layout-and-alias.ts";
 import { manifest } from "../fixtures/boundaries/manifest.ts";
 import { testModelExtensions } from "./suites/model-extensions.ts";
 import { testReviewRegressions } from "./suites/review-regressions.ts";
+import { testTestBoundaries } from "./suites/test-boundaries.ts";
 import { testWildcardAndWorkspaceRegressions } from "./suites/wildcard-and-workspace-regressions.ts";
 import { dependencyCases } from "./suites/dependency-cases.ts";
 import { ruleCases } from "./suites/rule-cases.ts";
@@ -375,6 +376,7 @@ async function main(): Promise<void> {
   await testAdoptionRegressions(manifest.root);
   await testWildcardAndWorkspaceRegressions();
   await testLayoutAndAlias(manifest.root, manifest);
+  await testTestBoundaries(manifest.root, manifest);
   await testRunnerErrorPaths();
 }
 

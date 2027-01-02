@@ -1,4 +1,17 @@
-import { contextPublicTargets, isRootContext, joinPosix, normalizeExports, pkgDir } from "../../scopes.js";
+import {
+  ROOT_TEST_ELEMENT,
+  contextDirectory,
+  contextFacadeFile,
+  contextPublicTargets,
+  hasContextFacade,
+  hasRootPackage,
+  isRootContext,
+  joinPosix,
+  normalizeExports,
+  pkgDir,
+  targetPackagesOf,
+  testElementType
+} from "../../scopes.js";
 import {
   allowedWorkspacePolicies,
   complementEntities,
@@ -211,33 +224,34 @@ function packageTypesOnlyPolicies(manifest, pkgName, pkgRule, dir, fromAny) {
   return policies;
 }
 
-function deepImportPolicies(manifest, pkgRule, fromAny) {
-  const declaredTargets = new Set(pkgRule.dependsOn.map((dep) => dep.package));
-  const policies = [];
-  for (const [targetName, targetRule] of Object.entries(manifest.packages)) {
-    if (!declaredTargets.has(targetName)) {
-      continue;
-    }
-    const normalized = normalizeExports(targetRule.exports);
-    if (normalized === undefined) {
-      if (Object.values(targetRule.contexts).some(isRootContext)) {
-        policies.push({
-          from: fromAny,
-          disallow: { to: externalEntity({ source: targetName, internalPath: "**" }) },
-          message: `[deep-import] {{dependency.source}}: import ${targetName} through its package entry`
-        });
-      }
-      continue;
-    }
+function deepImportPolicy(targetName, targetRule, from, includeNonRootSrc = false) {
+  const normalized = normalizeExports(targetRule.exports);
+  if (normalized !== undefined) {
     const keys = Object.keys(normalized);
     const label = keys.map((key) => (key === "." ? targetName : `${targetName}/${key}`)).join(", ");
-    policies.push({
-      from: fromAny,
+    return {
+      from,
       disallow: { to: complementEntities(targetName, keys) },
       message: `[deep-import] {{dependency.source}}: import a declared entry (${label})`
-    });
+    };
   }
-  return policies;
+  const hasRoot = Object.values(targetRule.contexts).some(isRootContext);
+  if (!hasRoot && !includeNonRootSrc) {
+    return undefined;
+  }
+  return {
+    from,
+    disallow: { to: externalEntity({ source: targetName, internalPath: hasRoot ? "**" : "src/**" }) },
+    message: `[deep-import] {{dependency.source}}: import ${targetName} through its package entry`
+  };
+}
+
+function deepImportPolicies(manifest, pkgRule, fromAny) {
+  const declaredTargets = new Set(pkgRule.dependsOn.map((dep) => dep.package));
+  return Object.entries(manifest.packages)
+    .filter(([targetName]) => declaredTargets.has(targetName))
+    .map(([targetName, targetRule]) => deepImportPolicy(targetName, targetRule, fromAny))
+    .filter((policy) => policy !== undefined);
 }
 
 /**
@@ -279,4 +293,65 @@ export function policiesOfPackage(manifest, scopes, pkgName) {
       message: "[entry] {{dependency.source}}: package entry files are importable only from outside the package"
     }
   ];
+}
+
+const pkgTestEntities = (pkgName, extra = {}) => [
+  { element: { type: anyPkgElement(pkgName) }, ...extra },
+  { element: { type: testElementType(pkgName) }, ...extra }
+];
+const localTargetsOf = (names) => names.flatMap((name) => pkgTestEntities(name, { module: { origin: "local" } }));
+
+/** Generates `default: "allow"` test policies enforcing cross-context facades and cross-package entries. */
+export function testPoliciesOf(manifest, targetPkg) {
+  const packageNames = Object.keys(manifest.packages);
+  const targets = targetPackagesOf(manifest, targetPkg);
+  const includeRoot = targetPkg === undefined && !hasRootPackage(manifest);
+  const fromAllTests = [
+    ...targets.flatMap(([pkgName]) => pkgTestEntities(pkgName)),
+    ...(includeRoot ? [{ element: { type: ROOT_TEST_ELEMENT } }] : [])
+  ];
+  if (fromAllTests.length === 0) {
+    return [];
+  }
+  const policies = Object.entries(manifest.packages).map(([name, rule]) =>
+    deepImportPolicy(name, rule, fromAllTests, true)
+  );
+  for (const [pkgName, pkgRule] of targets) {
+    const fromPkgTest = pkgTestEntities(pkgName);
+    const others = packageNames.filter((other) => other !== pkgName);
+    if (others.length > 0) {
+      policies.push({
+        from: fromPkgTest,
+        disallow: { to: localTargetsOf(others) },
+        message: `[relative-escape] {{dependency.source}}: leaves ${pkgName}; import another package by its name`
+      });
+    }
+    for (const [ctxName, ctxRule] of Object.entries(pkgRule.contexts)) {
+      if (!hasContextFacade(ctxRule)) {
+        continue;
+      }
+      const ctxDir = contextDirectory(pkgRule, ctxName, ctxRule);
+      const privateTarget = {
+        element: { type: anyPkgElement(pkgName) },
+        file: { path: `${ctxDir}/**`, isUnknown: true },
+        module: { origin: "local" }
+      };
+      policies.push(
+        {
+          from: fromPkgTest,
+          disallow: { to: privateTarget },
+          message: `[test-boundary] {{dependency.source}}: tests outside ${ctxName} must import ${ctxName} through ${contextFacadeFile(ctxRule)}`
+        },
+        { from: { element: { type: anyPkgElement(pkgName) }, file: { path: `${ctxDir}/**` } }, allow: { to: privateTarget } }
+      );
+    }
+  }
+  if (includeRoot && packageNames.length > 0) {
+    policies.push({
+      from: { element: { type: ROOT_TEST_ELEMENT } },
+      disallow: { to: localTargetsOf(packageNames) },
+      message: "[relative-escape] {{dependency.source}}: root tests must import workspace packages by package name"
+    });
+  }
+  return policies;
 }
