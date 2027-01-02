@@ -377,6 +377,11 @@ dependencies and runs on Node's built-ins alongside `./vite-plus.js`, `./tailwin
   `**/*.{jsx,tsx}` or `**/*.[jt]sx` and `**/src/**`, while allowing `*.test.ts`, `**/*.test.{ts,mts,cts,tsx}` and
   narrow paths), matching `excludeFiles` and no locked structural rules; unused rules are tracked per rule and reported
   as stale so dead waivers do not linger.
+- **No silent test exclusions in `lint.ignorePatterns` / `lint.exclude`:** shared test overrides already relax
+  production-only size, complexity and type-assertion rules on tests, so `lint.ignorePatterns` (and `lint.exclude`)
+  rejects whole test directories (`test`, `tests`, `__tests__` at any depth, including brace and code-extension forms)
+  and blanket test globs (`*.test.*`, `*.spec.*`), while allowing `fixtures`/`__snapshots__` subtrees, non-code
+  extensions (`*.snap`, `*.md`), negated patterns (`!test/**`) and narrow `allowOverrides` waivers.
 
 ## Opt-in checks
 
@@ -503,6 +508,23 @@ the manifest schema and tag table.
   `boundary-layout/path` oxlint JS plugin rule (`[layout]`) registered only when enabled. Using a separate rule ID
   prevents colliding with `eslint-js/no-restricted-syntax` inside per-region overrides, so invalid paths still report
   region syntax violations (such as `[clock]`) alongside `[layout]`. Manifests without layout options stay unchanged. Directory layout uses `node:path` `posix.matchesGlob` directly (no custom glob regex compiler), and `checkManifest` checks colocated test files in absent layers only when layout rules are enabled for that package. For when to choose `business`, stateless `policy`, or `technical` (`lib + infra`), see [Choosing `business`, stateless `policy`, or `technical`](boundaries.md#choosing-business-stateless-policy-or-technical).
+
+### Opt-in cross-boundary test facade enforcement (`testBoundaries`)
+
+- **Off by default for backward compatibility:** `BoundaryManifest.testBoundaries` defaults to off so `boundaryLint`
+  produces identical `jsPlugins`, `settings` and `overrides` for existing consumers until opted in.
+- **Intra-context exemptions kept; cross-boundary facades enforced:** tests stay excluded from production
+  `boundaries/dependencies` and per-region rules (keeping intra-context layer, Node built-in, external and syntax
+  exemptions). When enabled, a dedicated `default: "allow"` `boundaries/dependencies` override covers colocated
+  `src/**/*.{test,spec}.*`, `src/**/<testDir>/**`, package `<testDir>/**` and monorepo-root `<testDir>/**` (TS/JS
+  extensions): imports into another context's private files fail `[test-boundary]` (must use `public.ts` / `index.ts`),
+  and cross-package imports must use declared `exports` by package name (`[deep-import]`, `[relative-escape]`), while
+  permitting test-only workspace `devDependencies` through their public entries.
+- **Isolated test elements and scoped production exclusions:** registering `__test__:<package>` (and
+  `__test__:__root__` in monorepos) lets `eslint-plugin-boundaries` evaluate test directories outside `src/` without
+  exposing them to production imports (`__test__:` does not match `<package>:?(**/)*`). Production overrides and
+  `checkManifest` expand test exclusions only to each package's `src/**/<testDir>/**`, so packages whose own folder
+  matches a test directory name (e.g. `packages/test`) stay checked.
 
 ## Renovate presets
 

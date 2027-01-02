@@ -1,0 +1,69 @@
+{
+  "extends": ["./oxlint.json"],
+  "ignorePatterns": ["test/fixtures/**", "node_modules/**"],
+  "overrides": [
+    {
+      "files": ["doc-translations.js"],
+      "rules": {
+        "max-lines": "off"
+      }
+    },
+    {
+      "files": ["boundaries/layout.js"],
+      "rules": {
+        "complexity": "off",
+        "lint-config/no-conditional-undefined-spread": "off"
+      }
+    },
+    {
+      "files": ["boundaries/scopes.js"],
+      "rules": {
+        "complexity": "off",
+        "max-lines": "off"
+      }
+    },
+    {
+      "files": ["boundaries/lint/rules/regions.js"],
+      "rules": {
+        "max-depth": "off",
+        "max-lines": "off",
+        "no-unnecessary-condition": "off",
+        "typescript/no-misused-spread": "off"
+      }
+    },
+    {
+      "files": [
+        "test/doc-translations/doc-translations.test.mjs",
+        "test/readme-policy/readme-policy.test.mjs",
+        "test/unknown-data/unknown-data.test.mjs",
+        "test/vite-config-policy/vite-config-policy.test.mjs"
+      ],
+      "rules": {
+        "typescript/no-floating-promises": "off"
+      }
+    },
+    {
+      "files": ["test/quality/audit-kinds.mjs", "test/quality/knip-modes.mjs"],
+      "rules": {
+        "typescript/require-array-sort-compare": "off"
+      }
+    },
+    {
+      "files": [
+        "test/quality/no-similarity-config.mjs",
+        "test/boundaries/suites/layout-and-alias.ts",
+        "test/boundaries/suites/review-regressions.ts",
+        "test/boundaries/suites/wildcard-and-workspace-regressions.ts"
+      ],
+      "rules": {
+        "no-unnecessary-condition": "off"
+      }
+    },
+    {
+      "files": ["test/boundaries/suites/layout-and-alias.ts"],
+      "rules": {
+        "no-unsafe-optional-chaining": "off"
+      }
+    }
+  ]
+}

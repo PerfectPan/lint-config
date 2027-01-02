@@ -514,11 +514,102 @@ export function buildScopes(manifest) {
   );
 }
 
+const DEFAULT_TEST_DIRS = ["test", "tests", "__tests__"];
+const TEST_CODE_EXTS = "{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
+const INVALID_TEST_DIR_RE = /^(?:\/|[A-Za-z]:)|[*?[\]{}()!]/u;
+
+export const ROOT_TEST_ELEMENT = "__test__:__root__";
+export const testElementType = (pkgName) => `__test__:${pkgName}`;
+export const hasRootPackage = (manifest) => Object.values(manifest.packages).some((pkg) => pkgDir(pkg.folder) === "");
+export const targetPackagesOf = (manifest, targetPkg) =>
+  targetPkg === undefined
+    ? Object.entries(manifest.packages)
+    : Object.hasOwn(manifest.packages, targetPkg)
+      ? [[targetPkg, manifest.packages[targetPkg]]]
+      : [];
+
+const isValidExclude = (v) => typeof v === "string" && v.trim() !== "" && normalizeRelPath(v.trim()) !== "";
+const isValidTestDir = (v) => {
+  if (typeof v !== "string" || v.trim() === "") {
+    return false;
+  }
+  const raw = v.replaceAll("\\", "/").trim();
+  const norm = normalizeRelPath(raw);
+  return !INVALID_TEST_DIR_RE.test(raw) && !raw.split("/").includes("..") && norm !== "" && norm !== "src" && !norm.startsWith("src/");
+};
+const uniqueNorm = (list, ok) => [...new Set(list.filter(ok).map((item) => normalizeRelPath(item.trim())))];
+
+/** Normalized `testBoundaries` config (`{ testDirs, exclude }`), or `undefined` when off (default). */
+export function testBoundaryConfig(manifest) {
+  const raw = manifest.testBoundaries;
+  if (!raw || (raw !== true && (typeof raw !== "object" || Array.isArray(raw)))) {
+    return undefined;
+  }
+  return raw === true
+    ? { testDirs: [...DEFAULT_TEST_DIRS], exclude: [] }
+    : {
+        testDirs: Array.isArray(raw.testDirs) ? uniqueNorm(raw.testDirs, isValidTestDir) : [...DEFAULT_TEST_DIRS],
+        exclude: Array.isArray(raw.exclude) ? uniqueNorm(raw.exclude, isValidExclude) : []
+      };
+}
+
+export function validateTestBoundaries(manifest, problems) {
+  const raw = manifest.testBoundaries;
+  if (raw === undefined || typeof raw === "boolean") {
+    return;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    problems.push("testBoundaries: must be a boolean or options object");
+    return;
+  }
+  if (raw.testDirs !== undefined) {
+    if (!Array.isArray(raw.testDirs) || raw.testDirs.length === 0) {
+      problems.push("testBoundaries.testDirs: must be a non-empty array of relative directory names");
+    } else {
+      problems.push(
+        ...raw.testDirs.filter((d) => !isValidTestDir(d)).map((d) => `testBoundaries.testDirs: invalid test directory "${String(d)}"`)
+      );
+    }
+  }
+  if (raw.exclude !== undefined && (!Array.isArray(raw.exclude) || !raw.exclude.every(isValidExclude))) {
+    problems.push("testBoundaries.exclude: must be an array of non-empty glob strings");
+  }
+}
+
+export function testExcludeGlobsOf(manifest, targetPkg) {
+  const config = testBoundaryConfig(manifest);
+  if (config === undefined) {
+    return [...TEST_FILES];
+  }
+  const entries = targetPackagesOf(manifest, targetPkg);
+  const srcRoots = targetPkg === undefined || entries.length > 0 ? entries.map(([, pkg]) => pkgSrc(pkg.folder)) : ["src"];
+  return [...TEST_FILES, ...new Set(srcRoots.flatMap((src) => config.testDirs.map((dir) => `${src}/**/${dir}/**`)))];
+}
+
+export function testFilesOf(manifest, targetPkg, config) {
+  const files = new Set();
+  for (const [, pkg] of targetPackagesOf(manifest, targetPkg)) {
+    const src = pkgSrc(pkg.folder);
+    const dir = pkgDir(pkg.folder);
+    files.add(`${src}/**/*.{test,spec}.${TEST_CODE_EXTS}`);
+    for (const d of config.testDirs) {
+      files.add(`${src}/**/${d}/**/*.${TEST_CODE_EXTS}`);
+      files.add(`${joinPosix(dir, d)}/**/*.${TEST_CODE_EXTS}`);
+    }
+  }
+  if (targetPkg === undefined && !hasRootPackage(manifest)) {
+    for (const d of config.testDirs) {
+      files.add(`${d}/**/*.${TEST_CODE_EXTS}`);
+    }
+  }
+  return [...files];
+}
+
 /**
  * Element descriptors for `boundaries/elements`. Directory scopes appear in precedence order; file scopes live in
  * `boundaries/files` instead. Skip the undeclared fallback when an area already registers the exact same `src` root.
  */
-export function elementsOf(scopes) {
+export function elementsOf(scopes, manifest) {
   const seenPatterns = new Set();
   const elements = [];
   for (const scope of scopes) {
@@ -535,6 +626,20 @@ export function elementsOf(scopes) {
       partialMatch: false,
       exclusive: true
     });
+  }
+  const testConfig = manifest ? testBoundaryConfig(manifest) : undefined;
+  if (testConfig && testConfig.testDirs.length > 0) {
+    for (const [pkgName, pkgRule] of Object.entries(manifest.packages)) {
+      elements.push({
+        type: testElementType(pkgName),
+        pattern: testConfig.testDirs.map((dir) => joinPosix(pkgDir(pkgRule.folder), dir)),
+        partialMatch: false,
+        exclusive: true
+      });
+    }
+    if (!hasRootPackage(manifest)) {
+      elements.push({ type: ROOT_TEST_ELEMENT, pattern: [...testConfig.testDirs], partialMatch: false, exclusive: true });
+    }
   }
   return elements;
 }

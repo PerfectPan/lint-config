@@ -13,6 +13,11 @@ const BASELINE_TAILWIND_PLUGINS = structuredClone(tailwindPlugins);
 const CATCH_ALL_BASE = new Set(["", "*", "**", "**/*", "**/*.*"]);
 const WHOLE_SRC_RE = /^(?:\*\*\/)?(?:src|packages|apps)(?:$|\/\*\*?(?:\/\*(?:\.[^./]+)?)?)$/iu;
 const ROOT_EXT_RE = /^(?:\*\*?\/)?\*\.([^./]+)$/iu;
+const TEST_DIR_RE = /^(?:test|tests|__tests__)$/iu;
+const FIXTURE_DIR_RE = /^(?:fixtures|__snapshots__)$/iu;
+const TEST_TAG = String.raw`(?:test|spec|\{[^}]*\b(?:test|spec)\b[^}]*\})`;
+const TEST_FILE_GLOB_RE = new RegExp(`^\\*+\\.${TEST_TAG}\\.([^./]+)$`, "iu");
+const ANY_CODE_FILE_GLOB_RE = new RegExp(`^\\*+(?:\\.${TEST_TAG})?\\.([^./]+)$`, "iu");
 const EXT_WILDCARD_RE = /[*?[\]{}]/;
 const CODE_EXTS = new Set(["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "*"]);
 const ALIAS_MAP = {
@@ -45,21 +50,58 @@ const normPattern = (p) => {
     .replace(/\/+$/g, "");
 };
 
+const splitBraces = (raw) =>
+  raw.startsWith("{") && raw.endsWith("}") ? raw.slice(1, -1).split(",") : [raw];
+
+const hasCodeExt = (rawExt) =>
+  splitBraces(rawExt.toLowerCase()).some((ext) => {
+    const trimmed = ext.trim();
+    return EXT_WILDCARD_RE.test(trimmed) || CODE_EXTS.has(trimmed);
+  });
+
 function isCatchAll(pattern, allowNonCode) {
   const norm = normPattern(pattern);
   if (CATCH_ALL_BASE.has(norm) || WHOLE_SRC_RE.test(norm)) {
     return true;
   }
   const m = ROOT_EXT_RE.exec(norm);
-  if (!m || !allowNonCode) {
-    return Boolean(m);
+  return m && allowNonCode ? hasCodeExt(m[1]) : Boolean(m);
+}
+
+const isTestDirSegment = (seg) => splitBraces(seg).some((part) => TEST_DIR_RE.test(part.trim()));
+
+function isTestExclusion(pattern) {
+  const trimmed = pattern.trim();
+  const norm = trimmed.startsWith("!") ? "" : normPattern(trimmed);
+  if (norm === "") {
+    return false;
   }
-  const raw = m[1].toLowerCase();
-  const exts = raw.startsWith("{") && raw.endsWith("}") ? raw.slice(1, -1).split(",") : [raw];
-  return exts.some((ext) => {
-    const trimmed = ext.trim();
-    return EXT_WILDCARD_RE.test(trimmed) || CODE_EXTS.has(trimmed);
-  });
+  const segs = norm.split("/");
+  if (segs.slice(0, -1).some((seg) => FIXTURE_DIR_RE.test(seg))) {
+    return false;
+  }
+  const fileMatch = TEST_FILE_GLOB_RE.exec(segs.at(-1) ?? "");
+  if (fileMatch && hasCodeExt(fileMatch[1])) {
+    return true;
+  }
+  for (let i = 0; i < segs.length; i += 1) {
+    if (!isTestDirSegment(segs[i])) {
+      continue;
+    }
+    const tail = segs.slice(i + 1);
+    if (tail.length === 0) {
+      return true;
+    }
+    if (!tail.slice(0, -1).every((seg) => seg === "*" || seg === "**")) {
+      continue;
+    }
+    const tailLast = tail.at(-1) ?? "";
+    const codeMatch = ANY_CODE_FILE_GLOB_RE.exec(tailLast);
+    if (tailLast === "*" || tailLast === "**" || (codeMatch && hasCodeExt(codeMatch[1]))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function canonicalRule(name) {
@@ -86,6 +128,20 @@ const checkPatterns = (rel, label, patterns, allowNonCode, problems) => {
   }
   const bad = patterns.filter((p) => isCatchAll(p, allowNonCode));
   problems.push(...bad.map((p) => `${rel}: ${label} must not include catch-all pattern ${j(p)}`));
+  return true;
+};
+
+const checkLintIgnorePatterns = (rel, label, patterns, problems) => {
+  if (!isStrArr(patterns)) {
+    return fail(problems, `${rel}: ${label} must be an array of strings`);
+  }
+  for (const p of patterns) {
+    if (isCatchAll(p, true)) {
+      problems.push(`${rel}: ${label} must not include catch-all pattern ${j(p)}`);
+    } else if (isTestExclusion(p)) {
+      problems.push(`${rel}: ${label} must not exclude test files or directories (${j(p)})`);
+    }
+  }
   return true;
 };
 
@@ -280,7 +336,10 @@ function checkLint(rel, actual, policy, problems) {
     }
   }
   if (actual.ignorePatterns !== undefined) {
-    checkPatterns(rel, "lint.ignorePatterns", actual.ignorePatterns, true, problems);
+    checkLintIgnorePatterns(rel, "lint.ignorePatterns", actual.ignorePatterns, problems);
+  }
+  if (actual.exclude !== undefined) {
+    checkLintIgnorePatterns(rel, "lint.exclude", actual.exclude, problems);
   }
   checkLintRules(rel, actual.rules, exp.rules, problems);
   checkLintOverrides(

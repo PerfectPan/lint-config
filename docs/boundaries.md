@@ -36,6 +36,12 @@ interface BoundaryManifest {
   importNames?: readonly ImportNameRule[]; // named-import allowlists per scope
   syntax?: readonly SyntaxRule[]; // esquery selectors refused per scope
   globals?: readonly GlobalsRule[]; // globals refused per scope
+  testBoundaries?: boolean | TestBoundaryOptions; // opt-in cross-context/cross-package test facade rules (default off)
+}
+
+interface TestBoundaryOptions {
+  testDirs?: readonly FilePath[]; // default: ["test", "tests", "__tests__"] (concrete relative dirs, no wildcards)
+  exclude?: readonly Glob[]; // repository-relative globs excluded from test boundary checks
 }
 
 interface PackageRule {
@@ -140,6 +146,7 @@ Every message starts with its tag, which the case runner matches on.
 | `external-dependency`                             | `PackageRule.external`, `LayerRule.external`         | `boundaries/dependencies`                                         |
 | `package-dependency`, `deep-import`, `types-only` | `dependsOn`, `exports`                               | `boundaries/dependencies`                                         |
 | `context-dependency`                              | `ContextRule.dependsOn`                              | `boundaries/dependencies`                                         |
+| `test-boundary`                                   | `testBoundaries` (cross-context test facade check)   | `boundaries/dependencies`                                         |
 | `entry`                                           | `entries` (entries are importable only from outside) | `boundaries/dependencies`                                         |
 | `node-builtin`                                    | `nodeBuiltins`                                       | `import/no-nodejs-modules` plus an `import("node:x")` type policy |
 | `pinned`                                          | `pinned`                                             | `no-restricted-imports` plus a `TSImportType` selector            |

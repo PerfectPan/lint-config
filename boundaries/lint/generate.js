@@ -6,9 +6,9 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ADDITIONAL_DEPENDENCY_NODES } from "./dependency-nodes.js";
 import { policiesOfPackage } from "./policies/package.js";
-import { buildRuleOverrides, dependencyOverride } from "./rules/overrides.js";
+import { buildRuleOverrides, dependencyOverride, testDependencyOverride } from "./rules/overrides.js";
 import { buildPackageLayoutSpec } from "../layout.js";
-import { TEST_FILES, buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir } from "../scopes.js";
+import { buildScopes, elementsOf, entryFilesOf, filesOf, joinPosix, pkgDir, testExcludeGlobsOf } from "../scopes.js";
 
 // Resolve optional peers from the consumer root first (needed under workspace links where this package sits outside
 // the consumer's node_modules), then fall back to this package's module graph for pnpm peer-resolved installs.
@@ -50,10 +50,11 @@ function tsconfigProjects(manifest, targetPkg) {
 }
 
 function undeclaredPackageOverrides(manifest, targetPkg) {
+  const testExcludes = testExcludeGlobsOf(manifest, targetPkg);
   return [
     {
       files: ["src/**/*.{ts,tsx}"],
-      excludeFiles: [...TEST_FILES, "src/**/*.d.ts"],
+      excludeFiles: [...testExcludes, "src/**/*.d.ts"],
       rules: {
         "eslint-js/no-restricted-syntax": [
           "error",
@@ -66,7 +67,7 @@ function undeclaredPackageOverrides(manifest, targetPkg) {
     },
     {
       files: ["src/**/*.{d.ts,js,jsx,mjs,cjs,mts,cts}"],
-      excludeFiles: [...TEST_FILES],
+      excludeFiles: [...testExcludes],
       rules: {
         "eslint-js/no-restricted-syntax": [
           "error",
@@ -98,8 +99,10 @@ export function boundaryLint(options) {
             targetPkg !== undefined
               ? policiesOfPackage(manifest, scopes, targetPkg)
               : packageNames.flatMap((pkgName) => policiesOfPackage(manifest, scopes, pkgName));
+          const testDepOverride = testDependencyOverride(manifest, targetPkg);
           return [
             dependencyOverride(manifest, scopes, policies, targetPkg),
+            ...(testDepOverride !== undefined ? [testDepOverride] : []),
             ...buildRuleOverrides(manifest, scopes, targetPkg)
           ];
         })();
@@ -114,7 +117,7 @@ export function boundaryLint(options) {
     ],
     settings: {
       "boundaries/root-path": manifest.root,
-      "boundaries/elements": elementsOf(scopes),
+      "boundaries/elements": elementsOf(scopes, manifest),
       "boundaries/files": filesOf(scopes, entryFiles),
       "boundaries/flag-as-external": {
         customSourcePatterns: packageNames.flatMap((name) => [name, `${name}/**`])

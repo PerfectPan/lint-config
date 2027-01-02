@@ -73,6 +73,7 @@
     "shadcn"
   ],
   "scripts": {
+    "lint": "./test/fixtures/consumer/node_modules/.bin/oxlint -c oxlint.self.json .",
     "test": "./scripts/self-test.sh",
     "test:floors": "pnpm -C test/fixtures/floors install --no-frozen-lockfile && ./scripts/floors-test.sh"
   },

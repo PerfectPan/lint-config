@@ -25,6 +25,8 @@ const FRONTMATTER_STAMP = /^source-blob: ([0-9a-f]{40})$/;
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
 const USAGE = "usage: doc-translations [--write <document or translation>...]";
 
+const compareStrings = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
 function toPosix(path) {
   return path.split(sep).join("/");
 }
@@ -117,7 +119,8 @@ function fences(lines, firstLine) {
   const codeBlocks = [];
   const inFence = [];
   let fence;
-  lines.forEach((line, index) => {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     const open = FENCE.exec(line);
     if (fence) {
       inFence.push(true);
@@ -136,7 +139,7 @@ function fences(lines, firstLine) {
     } else {
       inFence.push(false);
     }
-  });
+  }
   if (fence) {
     codeBlocks.push(fence.block);
   }
@@ -171,6 +174,21 @@ function maskedLines(lines, inFence) {
   return masked;
 }
 
+function advanceTable(table, line, number, tables) {
+  if (!TABLE_ROW.test(line)) {
+    return undefined;
+  }
+  if (!table) {
+    return { line: number, rows: 1, columns: 0 };
+  }
+  table.rows++;
+  if (table.rows === 2 && TABLE_DELIMITER.test(line)) {
+    table.columns = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").length;
+    tables.push(table);
+  }
+  return table;
+}
+
 /** Block structure and link targets of a Markdown text, each with its 1-based line number. */
 function signature(text, firstLine = 1) {
   const lines = text.split("\n");
@@ -190,22 +208,10 @@ function signature(text, firstLine = 1) {
       previousText = false;
       return;
     }
-    if (TABLE_ROW.test(line)) {
-      if (table) {
-        table.rows++;
-        if (table.rows === 2 && TABLE_DELIMITER.test(line)) {
-          table.columns = line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").length;
-          result.tables.push(table);
-        }
-      } else {
-        table = { line: number, rows: 1, columns: 0 };
-      }
-    } else {
-      table = undefined;
-    }
+    table = advanceTable(table, line, number, result.tables);
     const heading = HEADING.exec(line);
     if (heading) {
-      const title = (heading[2] ?? "").trim().replace(/(?:^|[ \t]+)#+$/, "");
+      const title = (heading.at(2) ?? "").trim().replace(/(?:^|[ \t]+)#+$/, "");
       result.anchors.add(anchorOf(title));
       result.headings.push({ line: number, level: heading[1].length, title });
       inList = false;
@@ -213,8 +219,9 @@ function signature(text, firstLine = 1) {
     // An ordered list that does not start at 1 cannot interrupt a paragraph, so a wrapped paragraph line starting with
     // "2." is text, while the same line inside a list or after another block starts an item.
     const item = table || heading ? undefined : LIST_ITEM.exec(line);
-    if (item && (item[2] === undefined || Number(item[2]) === 1 || !previousText || inList)) {
-      result.listItems.push({ line: number, indent: item[1].length, ordered: item[2] !== undefined });
+    const order = item?.at(2);
+    if (item && (order === undefined || Number(order) === 1 || !previousText || inList)) {
+      result.listItems.push({ line: number, indent: item[1].length, ordered: order !== undefined });
       inList = true;
     } else if (previousBlank && !/^\s/.test(line)) {
       inList = false;
@@ -273,7 +280,9 @@ function discover(options) {
     );
   const translated = files(options.translations);
   const excluded = files(options.exclude);
-  const sources = [...files(options.sources)].filter((path) => !translated.has(path) && !excluded.has(path)).toSorted();
+  const sources = [...files(options.sources)]
+    .filter((path) => !translated.has(path) && !excluded.has(path))
+    .toSorted(compareStrings);
   const problems = [];
   const pairs = new Map();
   const sourceOf = new Map();
@@ -291,7 +300,7 @@ function discover(options) {
       sourceOf.set(translation, source);
     }
   }
-  const orphans = [...translated].filter((path) => !sourceOf.has(path)).toSorted();
+  const orphans = [...translated].filter((path) => !sourceOf.has(path)).toSorted(compareStrings);
   problems.unshift(...orphans.map((path) => `${path}: no source document in scope`));
   return { root, pairs, sourceOf, problems, anchors: new Map() };
 }
