@@ -509,7 +509,7 @@ the manifest schema and tag table.
   prevents colliding with `eslint-js/no-restricted-syntax` inside per-region overrides, so invalid paths still report
   region syntax violations (such as `[clock]`) alongside `[layout]`. Manifests without layout options stay unchanged. Directory layout uses `node:path` `posix.matchesGlob` directly (no custom glob regex compiler), and `checkManifest` checks colocated test files in absent layers only when layout rules are enabled for that package. For when to choose `business`, stateless `policy`, or `technical` (`lib + infra`), see [Choosing `business`, stateless `policy`, or `technical`](boundaries.md#choosing-business-stateless-policy-or-technical).
 
-### Opt-in cross-boundary test facade enforcement (`testBoundaries`)
+### Opt-in cross-boundary test facade enforcement (`testBoundaries`, `v0.17.0`)
 
 - **Off by default for backward compatibility:** `BoundaryManifest.testBoundaries` defaults to off so `boundaryLint`
   produces identical `jsPlugins`, `settings` and `overrides` for existing consumers until opted in.
